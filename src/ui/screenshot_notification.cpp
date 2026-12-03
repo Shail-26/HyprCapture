@@ -1,6 +1,7 @@
 #include "ui/screenshot_notification.hpp"
 
 #include "ui/clipboard_utils.hpp"
+#include "ui/gnome_bridge.hpp"
 
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -74,6 +75,11 @@ bool showSystemNotification(const QString& title, const QString& body, const QSt
 } // namespace
 
 bool showNotification(NotificationBackend backend, const QString& title, const QString& body, const QString& imagePath, int deliveryTimeoutMs) {
+    if (gnome::bridgeEnabled())
+        return gnome::sendBridgeEvent({{QStringLiteral("type"), QStringLiteral("notify")},
+                                       {QStringLiteral("title"), title},
+                                       {QStringLiteral("body"), body},
+                                       {QStringLiteral("path"), imagePath}});
     if (backend == NotificationBackend::System && showSystemNotification(title, body, imagePath, deliveryTimeoutMs))
         return true;
     return showHyprlandNotification(title, body, deliveryTimeoutMs);

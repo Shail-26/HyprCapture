@@ -34,7 +34,7 @@
 #include "shared/protocol.hpp"
 #include "shared/audio_source.hpp"
 
-#include <LayerShellQt/Window>
+#include "ui/layer_shell_compat.hpp"
 
 #include <QApplication>
 #include <QByteArray>
@@ -866,6 +866,20 @@ QImage loadRawRgba(const QString& path, int width, int height, bool topDown, qin
     QFile file(path);
     if (path.isEmpty() || width <= 0 || height <= 0 || width > kMaxArtifactDimension || height > kMaxArtifactDimension)
         return {};
+
+    // GNOME: the shell extension can only export encoded PNGs cheaply.
+    if (format == "png") {
+        const qint64 decoded = static_cast<qint64>(width) * static_cast<qint64>(height) * 4;
+        QImage image;
+        if (decoded > kMaxArtifactBytes || decoded > remainingSessionBytes || !hyprcapture::ui::isPrivateRuntimeFile(path, kMaxArtifactBytes) ||
+            !image.load(path, "PNG") || image.width() != width || image.height() != height)
+            return {};
+        remainingSessionBytes -= decoded;
+        image = image.convertToFormat(QImage::Format_RGBA8888);
+        if (!topDown) image = image.flipped(Qt::Vertical);
+        image.setColorSpace(QColorSpace::SRgb);
+        return image;
+    }
 
     const bool linear = format == "rgba16f-linear-srgb";
     const auto pixelFormat = linear ? QImage::Format_RGBA16FPx4 : QImage::Format_RGBA8888;
@@ -2710,9 +2724,18 @@ void CaptureOverlay::updateToolbarControlsForMode() {
     }
 
     if (m_recordToggle) {
-        const bool visible = !m_scrollResult && !hyprcapture::ui::shotResultEnabled();
+        const bool visible = !m_scrollResult && !hyprcapture::ui::shotResultEnabled() && !m_externalEdit;
         m_recordToggle->setVisible(visible);
         m_recordToggle->setFixedSize(visible ? QSize(36, 32) : QSize(0, 0));
+    }
+    if (m_externalEdit) {
+        // The GNOME session carries no per-window images: hide what needs them.
+        if (m_windowBackground) m_windowBackground->setControlVisible(false);
+        for (auto* button : m_toolbar->findChildren<QPushButton*>(QStringLiteral("captureModeButton"))) {
+            if (button->property("captureMode").toString() != qString(hyprcapture::toString(hyprcapture::CaptureMode::Window))) continue;
+            button->hide();
+            button->setFixedSize(0, 0);
+        }
     }
     updateRecordOptionsVisibility();
     updateConfirmButtonVisibility();
@@ -5407,6 +5430,27 @@ void CaptureOverlay::beginInPlaceEdit(const QImage& capturedImage) {
     if (capturedImage.isNull()) queueHdrEditBase();
     updateHdrEditBackdrop();
     beginScrollCapture();
+}
+
+bool CaptureOverlay::beginExternalEdit(const QRect& desktopRect, const QImage& image, bool fixedImage) {
+    if (image.isNull() || !desktopRect.isValid())
+        return false;
+    const QRect local = globalToLocalRect(desktopRect);
+    const QRect bounded = local.intersected(regionCaptureBounds());
+    if (!bounded.isValid())
+        return false;
+    m_externalEdit = true;
+    setMode(hyprcapture::CaptureMode::Region);
+    m_dragStart = bounded.topLeft();
+    m_dragEnd = bounded.bottomRight();
+    beginInPlaceEdit(image);
+    if (!m_editing || !m_editor)
+        return false;
+    m_editImageRect = local;
+    if (fixedImage)
+        m_editor->setRegionResizeBounds({});
+    m_editor->setImageDisplayRect(local);
+    return true;
 }
 
 void CaptureOverlay::refreshInPlaceImage() {

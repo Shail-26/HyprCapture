@@ -1,0 +1,6 @@
+{
+  "uuid": "hc-unsafe-mode@test",
+  "name": "HyprCapture test helper: unsafe mode",
+  "description": "TEST ONLY. Turns on GNOME Shell unsafe mode so the nested smoke test can call org.gnome.Shell.Eval. Never install this in a real session.",
+  "shell-version": ["51"]
+}

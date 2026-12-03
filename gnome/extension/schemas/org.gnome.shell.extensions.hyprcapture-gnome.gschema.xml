@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.hyprcapture-gnome"
+          path="/org/gnome/shell/extensions/hyprcapture-gnome/">
+
+    <!-- Shortcuts -->
+    <key name="open-overlay" type="as">
+      <default><![CDATA[['<Super><Shift>s']]]></default>
+      <summary>Open the capture overlay in the default mode</summary>
+    </key>
+    <key name="open-overlay-window" type="as">
+      <default><![CDATA[['<Super><Shift>w']]]></default>
+      <summary>Open the capture overlay in window mode</summary>
+    </key>
+    <key name="capture-fullscreen" type="as">
+      <default><![CDATA[['<Super><Shift>f']]]></default>
+      <summary>Capture the screen immediately, without the overlay</summary>
+    </key>
+    <key name="use-print-key" type="b">
+      <default>false</default>
+      <summary>Open the overlay with the Print key</summary>
+      <description>Takes Print away from GNOME's built-in screenshot tool while the extension is enabled, and gives it back when disabled.</description>
+    </key>
+    <key name="print-key-binding" type="as">
+      <default><![CDATA[['Print']]]></default>
+      <summary>Shortcut registered when use-print-key is on</summary>
+    </key>
+    <key name="saved-print-binding" type="as">
+      <default>[]</default>
+      <summary>Internal: GNOME's show-screenshot-ui binding before it was taken over</summary>
+    </key>
+
+    <!-- Overlay -->
+    <key name="default-mode" type="s">
+      <choices>
+        <choice value="fusion"/>
+        <choice value="region"/>
+        <choice value="window"/>
+        <choice value="screen"/>
+      </choices>
+      <default>'fusion'</default>
+      <summary>Overlay mode when opened with the default shortcut</summary>
+      <description>fusion: drag for a region, click for a window.</description>
+    </key>
+    <key name="fullscreen-scope" type="s">
+      <choices>
+        <choice value="monitor"/>
+        <choice value="all"/>
+      </choices>
+      <default>'monitor'</default>
+      <summary>What capture-fullscreen records: the monitor under the pointer, or all monitors</summary>
+    </key>
+
+    <key name="adjust-selection" type="b">
+      <default>true</default>
+      <summary>Keep a dragged region adjustable before capturing</summary>
+      <description>Resize with the handles, move by dragging inside, nudge with the arrow keys; Enter, double-click or Capture takes it. Off: releasing the drag captures at once.</description>
+    </key>
+    <key name="show-magnifier" type="b">
+      <default>true</default>
+      <summary>Show a magnifier next to the pointer while selecting a region</summary>
+    </key>
+
+    <!-- Output -->
+    <key name="save-to-file" type="b">
+      <default>true</default>
+      <summary>Save screenshots to a file</summary>
+    </key>
+    <key name="save-directory" type="s">
+      <default>''</default>
+      <summary>Folder for screenshots</summary>
+      <description>Empty means Pictures/Screenshots. A leading ~ expands to the home folder.</description>
+    </key>
+    <key name="filename-template" type="s">
+      <default>'Screenshot from %Y-%m-%d %H-%M-%S'</default>
+      <summary>File name, as a GLib.DateTime format string, without extension</summary>
+    </key>
+    <key name="copy-to-clipboard" type="b">
+      <default>true</default>
+      <summary>Copy screenshots to the clipboard</summary>
+    </key>
+    <key name="show-notification" type="b">
+      <default>true</default>
+      <summary>Show a notification after a capture</summary>
+    </key>
+    <key name="include-cursor" type="b">
+      <default>false</default>
+      <summary>Include the mouse pointer in region and full-screen captures</summary>
+    </key>
+    <key name="remove-window-shadow" type="b">
+      <default>true</default>
+      <summary>Crop window captures to the window frame, dropping client-side shadows</summary>
+    </key>
+
+    <!-- Editor (Qt helper) -->
+    <key name="open-editor" type="b">
+      <default>true</default>
+      <summary>Open the annotation editor after selecting</summary>
+      <description>Needs the hyprcapture-ui helper. Without it, captures are saved directly.</description>
+    </key>
+    <key name="helper-path" type="s">
+      <default>''</default>
+      <summary>Path of the hyprcapture-ui helper</summary>
+      <description>Empty means hyprcapture-ui from PATH. A leading ~ expands to the home folder.</description>
+    </key>
+
+    <!-- Development -->
+    <key name="log-timings" type="b">
+      <default>true</default>
+      <summary>Log capture timings to the journal</summary>
+      <description>Phase 0 measurements. Read with: journalctl --user -f -o cat /usr/bin/gnome-shell | grep hyprcapture</description>
+    </key>
+  </schema>
+</schemalist>

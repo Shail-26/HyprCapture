@@ -1,0 +1,80 @@
+.hc-shade {
+    background-color: rgba(0, 0, 0, 0.42);
+}
+
+/* Drawn outside the selected pixels, so it never ends up in a capture. */
+.hc-selection {
+    border: 2px solid #3584e4;
+    background-color: transparent;
+}
+
+.hc-size-label {
+    background-color: rgba(20, 20, 20, 0.85);
+    color: #ffffff;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10pt;
+    font-feature-settings: "tnum";
+}
+
+.hc-toolbar-area {
+    padding-bottom: 48px;
+}
+
+.hc-toolbar {
+    background-color: rgba(30, 30, 30, 0.94);
+    border-radius: 14px;
+    padding: 6px;
+    spacing: 4px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+
+.hc-toolbar-button {
+    color: #ffffff;
+    border-radius: 9px;
+    padding: 6px 14px;
+    font-weight: 600;
+}
+
+.hc-toolbar-button:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.hc-toolbar-button:checked {
+    background-color: #3584e4;
+}
+
+.hc-toolbar-capture {
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.hc-toolbar-separator {
+    width: 1px;
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Resize handles on an adjustable region. */
+.hc-handle {
+    background-color: #ffffff;
+    border: 1px solid #3584e4;
+    border-radius: 2px;
+}
+
+.hc-magnifier {
+    background-color: rgba(20, 20, 20, 0.92);
+    border-radius: 10px;
+    padding: 4px;
+    spacing: 4px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* Marks the pixel under the pointer. */
+.hc-magnifier-pixel {
+    border: 1px solid rgba(255, 255, 255, 0.95);
+}
+
+.hc-magnifier-label {
+    color: #ffffff;
+    font-size: 9pt;
+    font-feature-settings: "tnum";
+}

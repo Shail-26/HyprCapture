@@ -12,7 +12,22 @@ include(GNUInstallDirs)
 set(HYPRCAPTURE_DEFAULT_HELPER_PATH "" CACHE FILEPATH "Optional trusted default path to hyprcapture-ui")
 set(HYPRCAPTURE_TRUSTED_BIN_DIRS "" CACHE STRING "Colon-separated extra trusted program directories")
 
+# hyprland: compositor plugin + layer-shell helper (upstream default).
+# gnome: helper only; capture comes from the GNOME Shell extension in gnome/.
+set(HYPRCAPTURE_BACKEND "hyprland" CACHE STRING "Compositor backend: hyprland or gnome")
+set_property(CACHE HYPRCAPTURE_BACKEND PROPERTY STRINGS hyprland gnome)
+if(NOT HYPRCAPTURE_BACKEND MATCHES "^(hyprland|gnome)$")
+  message(FATAL_ERROR "HYPRCAPTURE_BACKEND must be 'hyprland' or 'gnome', got '${HYPRCAPTURE_BACKEND}'")
+endif()
+message(STATUS "HyprCapture backend: ${HYPRCAPTURE_BACKEND}")
+
 include(cmake/Dependencies.cmake)
+
+if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+  add_compile_definitions(HYPRCAPTURE_BACKEND_HYPRLAND=1 HYPRCAPTURE_LAYER_SHELL=1)
+else()
+  add_compile_definitions(HYPRCAPTURE_BACKEND_GNOME=1 HYPRCAPTURE_LAYER_SHELL=0)
+endif()
 include(cmake/OpenCV.cmake)
 
 add_compile_definitions(WLR_USE_UNSTABLE)
@@ -34,10 +49,13 @@ add_compile_options(
   --no-gnu-unique
 )
 
-add_executable(hyprcapture-shot src/shot/main.cpp)
-set_target_properties(hyprcapture-shot PROPERTIES AUTOMOC OFF)
-target_include_directories(hyprcapture-shot PRIVATE src)
-install(TARGETS hyprcapture-shot RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+  # The shot CLI drives the plugin through hyprctl.
+  add_executable(hyprcapture-shot src/shot/main.cpp)
+  set_target_properties(hyprcapture-shot PROPERTIES AUTOMOC OFF)
+  target_include_directories(hyprcapture-shot PRIVATE src)
+  install(TARGETS hyprcapture-shot RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 include(cmake/Ocr.cmake)
 # Native HDR presentation is independent of the SDR Qt raster backing store.
@@ -89,6 +107,7 @@ if(HYPRCAPTURE_GAINMAP_HEIC)
 endif()
 include_directories(${OpenCV_INCLUDE_DIRS})
 
+if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
 set(HYPRLAND_SOURCE_DIR "" CACHE PATH "Optional Hyprland source checkout to use for plugin headers")
 set(HYPRLAND_INCLUDE_DIRS ${HYPR_DEPS_INCLUDE_DIRS})
 
@@ -151,12 +170,15 @@ target_link_directories(hyprcapture PRIVATE ${HYPR_DEPS_LIBRARY_DIRS} ${LUA_LIBR
 target_link_libraries(hyprcapture PRIVATE ${HYPR_DEPS_LIBRARIES} ${LUA_LIBRARIES} nlohmann_json::nlohmann_json)
 target_link_libraries(hyprcapture PRIVATE PkgConfig::FFMPEG_MUX)
 target_link_options(hyprcapture PRIVATE -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
+install(TARGETS hyprcapture LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif() # HYPRCAPTURE_BACKEND STREQUAL "hyprland"
 
 add_executable(hyprcapture-ui
   src/audio/helper.cpp
   src/audio/echo_source.cpp
   src/audio/aec_policy.cpp
   src/ui/main.cpp
+  src/ui/gnome_session.cpp
   src/ui/session_lock_guard.cpp
   src/ui/clipboard_utils.cpp
   src/ui/capture_overlay.cpp
@@ -236,11 +258,13 @@ if(BUILD_TESTING)
   add_executable(hyprcapture-config-reload-test tests/config_reload_test.cpp)
   target_include_directories(hyprcapture-config-reload-test PRIVATE src)
   add_test(NAME config-reload COMMAND hyprcapture-config-reload-test)
-  add_executable(hyprcapture-offscreen-render-scope-test tests/offscreen_render_scope_test.cpp)
-  target_include_directories(hyprcapture-offscreen-render-scope-test PRIVATE src ${HYPR_DEPS_INCLUDE_DIRS})
-  target_link_directories(hyprcapture-offscreen-render-scope-test PRIVATE ${HYPR_DEPS_LIBRARY_DIRS})
-  target_link_libraries(hyprcapture-offscreen-render-scope-test PRIVATE hyprutils)
-  add_test(NAME offscreen-render-scope COMMAND hyprcapture-offscreen-render-scope-test)
+  if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+    add_executable(hyprcapture-offscreen-render-scope-test tests/offscreen_render_scope_test.cpp)
+    target_include_directories(hyprcapture-offscreen-render-scope-test PRIVATE src ${HYPR_DEPS_INCLUDE_DIRS})
+    target_link_directories(hyprcapture-offscreen-render-scope-test PRIVATE ${HYPR_DEPS_LIBRARY_DIRS})
+    target_link_libraries(hyprcapture-offscreen-render-scope-test PRIVATE hyprutils)
+    add_test(NAME offscreen-render-scope COMMAND hyprcapture-offscreen-render-scope-test)
+  endif()
   add_executable(hyprcapture-session-lock-test tests/session_lock_test.cpp)
   target_include_directories(hyprcapture-session-lock-test PRIVATE src)
   add_test(NAME session-lock COMMAND hyprcapture-session-lock-test)
@@ -278,11 +302,14 @@ if(BUILD_TESTING)
   target_include_directories(hyprcapture-i18n-test PRIVATE src)
   target_link_libraries(hyprcapture-i18n-test PRIVATE Qt6::Core)
   add_test(NAME i18n COMMAND hyprcapture-i18n-test)
-  add_executable(hyprcapture-pinned-image-test tests/pinned_image_test.cpp src/ui/pinned_image.cpp src/ui/clipboard_utils.cpp src/shared/process_environment.cpp src/shared/trusted_path.cpp)
-  target_include_directories(hyprcapture-pinned-image-test PRIVATE src)
-  target_link_libraries(hyprcapture-pinned-image-test PRIVATE Qt6::Widgets LayerShellQt::Interface)
-  add_test(NAME pinned-image COMMAND hyprcapture-pinned-image-test)
-  set_tests_properties(pinned-image PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+  if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+    # Asserts layer-shell keyboard interactivity, which GNOME builds do not use.
+    add_executable(hyprcapture-pinned-image-test tests/pinned_image_test.cpp src/ui/pinned_image.cpp src/ui/clipboard_utils.cpp src/shared/process_environment.cpp src/shared/trusted_path.cpp)
+    target_include_directories(hyprcapture-pinned-image-test PRIVATE src)
+    target_link_libraries(hyprcapture-pinned-image-test PRIVATE Qt6::Widgets LayerShellQt::Interface)
+    add_test(NAME pinned-image COMMAND hyprcapture-pinned-image-test)
+    set_tests_properties(pinned-image PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+  endif()
   get_target_property(HYPRCAPTURE_UI_TEST_SOURCES hyprcapture-ui SOURCES)
   list(REMOVE_ITEM HYPRCAPTURE_UI_TEST_SOURCES src/ui/main.cpp)
   add_executable(hyprcapture-sound-ui-test tests/sound_ui_test.cpp ${HYPRCAPTURE_UI_TEST_SOURCES})
@@ -335,8 +362,10 @@ if(BUILD_TESTING)
     set_tests_properties(omarchy-aec-setup PROPERTIES TIMEOUT 10)
     add_test(NAME shot-helper COMMAND ${Python3_EXECUTABLE} -E ${CMAKE_CURRENT_SOURCE_DIR}/tests/shot_helper_test.py $<TARGET_FILE:hyprcapture-ui>)
     set_tests_properties(shot-helper PROPERTIES TIMEOUT 30)
-    add_test(NAME shot-cli COMMAND ${Python3_EXECUTABLE} -E ${CMAKE_CURRENT_SOURCE_DIR}/tests/shot_cli_test.py $<TARGET_FILE:hyprcapture-shot>)
-    set_tests_properties(shot-cli PROPERTIES TIMEOUT 30)
+    if(TARGET hyprcapture-shot)
+      add_test(NAME shot-cli COMMAND ${Python3_EXECUTABLE} -E ${CMAKE_CURRENT_SOURCE_DIR}/tests/shot_cli_test.py $<TARGET_FILE:hyprcapture-shot>)
+      set_tests_properties(shot-cli PROPERTIES TIMEOUT 30)
+    endif()
     add_test(NAME session-startup-ui COMMAND ${Python3_EXECUTABLE} -E ${CMAKE_CURRENT_SOURCE_DIR}/tests/session_startup_ui_test.py $<TARGET_FILE:hyprcapture-ui>)
     set_tests_properties(session-startup-ui PROPERTIES TIMEOUT 40)
     add_test(NAME pin-launch COMMAND ${Python3_EXECUTABLE} -E ${CMAKE_CURRENT_SOURCE_DIR}/tests/pin_launch_test.py $<TARGET_FILE:hyprcapture-ui>)
@@ -409,6 +438,13 @@ if(BUILD_TESTING)
   add_test(NAME material-icon COMMAND hyprcapture-material-icon-test)
   set_tests_properties(material-icon PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 10)
 
+  add_executable(hyprcapture-gnome-session-test
+    tests/gnome_session_test.cpp src/ui/gnome_session.cpp src/shared/protocol.cpp src/shared/config.cpp)
+  target_include_directories(hyprcapture-gnome-session-test PRIVATE src)
+  target_link_libraries(hyprcapture-gnome-session-test PRIVATE Qt6::Core nlohmann_json::nlohmann_json)
+  target_compile_options(hyprcapture-gnome-session-test PRIVATE -UNDEBUG)
+  add_test(NAME gnome-session COMMAND hyprcapture-gnome-session-test)
+
   add_executable(hyprcapture-screenshot-notification-test
     tests/screenshot_notification_test.cpp src/ui/screenshot_notification.cpp src/shared/config.cpp)
   target_include_directories(hyprcapture-screenshot-notification-test PRIVATE src)
@@ -434,12 +470,15 @@ if(BUILD_TESTING)
   add_test(NAME hyprcapture-supervised-process-test COMMAND hyprcapture-supervised-process-test)
   set_tests_properties(hyprcapture-supervised-process-test PROPERTIES TIMEOUT 10)
 
-  add_executable(hyprcapture-capture-options-test tests/capture_options_test.cpp src/shared/config.cpp src/shared/protocol.cpp)
-  target_include_directories(hyprcapture-capture-options-test PRIVATE src ${LUA_INCLUDE_DIRS})
-  target_link_directories(hyprcapture-capture-options-test PRIVATE ${LUA_LIBRARY_DIRS})
-  target_link_libraries(hyprcapture-capture-options-test PRIVATE ${LUA_LIBRARIES} nlohmann_json::nlohmann_json)
-  target_compile_options(hyprcapture-capture-options-test PRIVATE -UNDEBUG)
-  add_test(NAME capture-options COMMAND hyprcapture-capture-options-test)
+  if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+    # Exercises the plugin's Lua option parsing.
+    add_executable(hyprcapture-capture-options-test tests/capture_options_test.cpp src/shared/config.cpp src/shared/protocol.cpp)
+    target_include_directories(hyprcapture-capture-options-test PRIVATE src ${LUA_INCLUDE_DIRS})
+    target_link_directories(hyprcapture-capture-options-test PRIVATE ${LUA_LIBRARY_DIRS})
+    target_link_libraries(hyprcapture-capture-options-test PRIVATE ${LUA_LIBRARIES} nlohmann_json::nlohmann_json)
+    target_compile_options(hyprcapture-capture-options-test PRIVATE -UNDEBUG)
+    add_test(NAME capture-options COMMAND hyprcapture-capture-options-test)
+  endif()
 
   add_executable(hyprcapture-save-action-test tests/save_action_test.cpp src/ui/capture_output.cpp
     src/ui/result_thumbnail.cpp src/ui/screenshot_notification.cpp src/ui/i18n.cpp src/shared/config.cpp)
@@ -642,7 +681,6 @@ if(BUILD_TESTING)
 
 endif()
 
-install(TARGETS hyprcapture LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(TARGETS hyprcapture-ui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY resources/licenses/ DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hyprcapture)
 
@@ -681,13 +719,15 @@ if(BUILD_TESTING)
   target_link_libraries(hyprcapture-hdr-shm-test PRIVATE hyprcapture-hdr-backdrop)
   target_compile_options(hyprcapture-hdr-shm-test PRIVATE -UNDEBUG)
   add_test(NAME hdr-shm COMMAND hyprcapture-hdr-shm-test)
-  add_executable(hyprcapture-hdr-backdrop-test tests/hdr_backdrop_test.cpp)
-  target_include_directories(hyprcapture-hdr-backdrop-test PRIVATE src)
-  target_compile_definitions(hyprcapture-hdr-backdrop-test PRIVATE HYPRCAPTURE_HDR_TESTING=1)
-  target_link_libraries(hyprcapture-hdr-backdrop-test PRIVATE hyprcapture-hdr-backdrop-testing Qt6::Widgets LayerShellQt::Interface)
-  target_compile_options(hyprcapture-hdr-backdrop-test PRIVATE -UNDEBUG)
-  add_test(NAME hdr-backdrop COMMAND hyprcapture-hdr-backdrop-test)
-  set_tests_properties(hdr-backdrop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+  if(HYPRCAPTURE_BACKEND STREQUAL "hyprland")
+    add_executable(hyprcapture-hdr-backdrop-test tests/hdr_backdrop_test.cpp)
+    target_include_directories(hyprcapture-hdr-backdrop-test PRIVATE src)
+    target_compile_definitions(hyprcapture-hdr-backdrop-test PRIVATE HYPRCAPTURE_HDR_TESTING=1)
+    target_link_libraries(hyprcapture-hdr-backdrop-test PRIVATE hyprcapture-hdr-backdrop-testing Qt6::Widgets LayerShellQt::Interface)
+    target_compile_options(hyprcapture-hdr-backdrop-test PRIVATE -UNDEBUG)
+    add_test(NAME hdr-backdrop COMMAND hyprcapture-hdr-backdrop-test)
+    set_tests_properties(hdr-backdrop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 20)
+  endif()
   add_executable(hyprcapture-hdr-test tests/hdr_test.cpp src/ui/annotation_editor.cpp src/shared/config.cpp src/shared/protocol.cpp)
   target_include_directories(hyprcapture-hdr-test PRIVATE src)
   target_link_libraries(hyprcapture-hdr-test PRIVATE hyprcapture-hdr hyprcapture-hdr-backdrop Qt6::Widgets Qt6::Svg nlohmann_json::nlohmann_json)

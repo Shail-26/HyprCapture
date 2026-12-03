@@ -16,8 +16,9 @@
 #include "ui/session_lock_guard.hpp"
 #include "ui/screenshot_notification.hpp"
 
-#include <LayerShellQt/Shell>
-#include <LayerShellQt/Window>
+#include "ui/layer_shell_compat.hpp"
+#include "ui/gnome_bridge.hpp"
+#include "ui/gnome_session.hpp"
 
 #include <QApplication>
 #include <QSocketNotifier>
@@ -56,6 +57,7 @@
 #include <sys/syscall.h>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <sys/stat.h>
@@ -86,6 +88,7 @@ std::vector<QScreen*> thumbnailScreens(QString selector) {
 }
 
 constexpr qint64 MAX_SESSION_JSON_BYTES = 8LL * 1024LL * 1024LL;
+constexpr qint64 MAX_EDIT_IMAGE_BYTES = 256LL * 1024LL * 1024LL;
 constexpr qint64 MAX_THUMBNAIL_SOURCE_BYTES = 128LL * 1024LL * 1024LL;
 constexpr int    MAX_THUMBNAIL_DIMENSION = 32768;
 constexpr int    THUMBNAIL_DECODE_MAX_WIDTH = 720;
@@ -884,9 +887,11 @@ int main(int argc, char** argv) {
     if (hasArgument(argc, argv, "--shot-result-stdout")) hyprcapture::ui::enableShotResult(STDOUT_FILENO);
     if (argc > 1 && (std::string_view(argv[1]) == "--sound-meter" || std::string_view(argv[1]) == "--sound-list" || std::string_view(argv[1]) == "--sound-capture" || std::string_view(argv[1]) == "--sound-finalize"))
         return hyprcapture::audio::runHelper(argc, argv);
+#if HYPRCAPTURE_LAYER_SHELL
     qputenv("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell");
 #if LAYERSHELLQTINTERFACE_ENABLE_DEPRECATED_SINCE(6, 6)
     LayerShellQt::Shell::useLayerShell();
+#endif
 #endif
 
     hyprcapture::ui::traceTiming(QStringLiteral("ui.entry"));
@@ -1004,9 +1009,16 @@ int main(int argc, char** argv) {
         {"quick", "Capture immediately."},
         {"record", "Use the overlay to start a compositor-side recording."},
         {"record-active", "Show recording controls as active."},
+        {"gnome-bridge", "GNOME: report clipboard and notifications to the shell extension on stdout; quit when stdin closes."},
+        {"gnome-session", "GNOME: private session file from the shell extension; opens the editor on its selection.", "path"},
     });
     parser.process(app);
-    hyprcapture::ui::SessionLockGuard sessionLock(hyprcapture::ui::SessionLockGuard::connectToCompositor());
+    const bool gnomeBridge = parser.isSet("gnome-bridge");
+    if (gnomeBridge) hyprcapture::ui::gnome::enableBridge(STDOUT_FILENO);
+    // GNOME: the extension's stdin pipe is the lock channel. It closes it (or
+    // writes "cancel") when the screen locks or the extension is disabled.
+    hyprcapture::ui::SessionLockGuard sessionLock(gnomeBridge ? fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 0)
+                                                              : hyprcapture::ui::SessionLockGuard::connectToCompositor());
     if (sessionLock.cancelled()) {
         qWarning("HyprCapture: unlocked compositor connection required");
         return 1;
@@ -1225,6 +1237,23 @@ int main(int argc, char** argv) {
 
     QString sessionJson = parser.value("session-json");
     QString sessionPath = parser.value("session-json-file");
+    std::optional<hyprcapture::ui::gnome::GnomeSession> gnomeSession;
+    if (parser.isSet("gnome-session")) {
+        const QString path = parser.value("gnome-session");
+        QFile file(path);
+        QByteArray json;
+        if (hyprcapture::ui::isPrivateRuntimeFile(path, MAX_SESSION_JSON_BYTES) && file.open(QIODevice::ReadOnly))
+            json = file.readAll();
+        if (hyprcapture::ui::isPrivateRuntimePath(path))
+            QFile::remove(path);
+        QString error;
+        gnomeSession = hyprcapture::ui::gnome::parseGnomeSession(json, &error);
+        if (!gnomeSession) {
+            qWarning("HyprCapture: invalid GNOME session: %s", qPrintable(error));
+            return 3;
+        }
+        sessionJson = QString::fromStdString(hyprcapture::encodeSessionJson(gnomeSession->session));
+    }
     if (parser.isSet("session-json-stdin")) {
         hyprcapture::ui::ScopedUiTiming waitTiming(QStringLiteral("ui.session_wait"));
         const auto received = hyprcapture::receiveStartupPath(STDIN_FILENO);
@@ -1333,9 +1362,24 @@ int main(int argc, char** argv) {
         });
     }
 
+    if (gnomeSession) {
+        // GNOME: the shell extension made the selection and rendered it.
+        const auto& edit = gnomeSession->edit;
+        QImage editImage;
+        if (hyprcapture::ui::isPrivateRuntimeFile(edit.imagePath, MAX_EDIT_IMAGE_BYTES)) editImage.load(edit.imagePath, "PNG");
+        if (hyprcapture::ui::isPrivateRuntimePath(edit.imagePath)) QFile::remove(edit.imagePath);
+        if (!overlay.beginExternalEdit(edit.desktopRect, editImage, edit.fixed)) {
+            qWarning("HyprCapture: could not open the editor for the GNOME capture");
+            return 3;
+        }
+    }
+
     hyprcapture::ui::traceTiming(QStringLiteral("ui.show_begin"));
     for (CaptureOverlay* candidate : overlays) {
-        candidate->show();
+        // No layer-shell on GNOME: fullscreen puts the window exactly on its
+        // monitor; the extension keeps it above everything.
+        if (gnomeBridge) candidate->showFullScreen();
+        else candidate->show();
         candidate->raise();
     }
     overlay.activateWindow();

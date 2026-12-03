@@ -1,7 +1,7 @@
 #include "ui/session_lock_guard.hpp"
 #include "shared/session_lock.hpp"
 
-#include <LayerShellQt/Window>
+#include "ui/layer_shell_compat.hpp"
 #include <QApplication>
 #include <QEvent>
 #include <QSocketNotifier>
@@ -78,8 +78,13 @@ bool SessionLockGuard::cancelled() {
     if (!m_cancelled) {
         char state[16];
         const auto bytes = m_fd < 0 ? 0 : recv(m_fd, state, sizeof(state), MSG_PEEK | MSG_DONTWAIT);
+        if (bytes < 0 && errno == ENOTSOCK) {
+            // GNOME: the shell extension's stdin pipe. Data or EOF closes the helper.
+            pollfd descriptor{m_fd, POLLIN, 0};
+            if (poll(&descriptor, 1, 0) != 0) cancel();
+        }
         // Any packet after the handshake, EOF, or error closes the helper.
-        if (bytes >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) cancel();
+        else if (bytes >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) cancel();
     }
     return m_cancelled;
 }

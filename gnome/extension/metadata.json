@@ -1,0 +1,8 @@
+{
+  "uuid": "hyprcapture-gnome@local",
+  "name": "HyprCapture for GNOME",
+  "description": "Region, window and full-screen screenshots with a frozen-screen overlay. GNOME port of HyprCapture.",
+  "shell-version": ["51"],
+  "settings-schema": "org.gnome.shell.extensions.hyprcapture-gnome",
+  "version-name": "0.1.0"
+}

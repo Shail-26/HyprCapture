@@ -2,7 +2,7 @@
 
 #include "ui/clipboard_utils.hpp"
 
-#include <LayerShellQt/Window>
+#include "ui/layer_shell_compat.hpp"
 
 #include <QApplication>
 #include <QCloseEvent>

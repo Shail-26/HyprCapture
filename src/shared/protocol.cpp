@@ -391,7 +391,7 @@ bool monitorValue(const Json& obj, MonitorInfo& out) {
         !boolValue(obj, "cursorArtifactTopDown", monitor.cursorArtifactTopDown, false))
         return false;
 
-    if (monitor.artifactFormat != "rgba8" && monitor.artifactFormat != "rgba16f-linear-srgb") return false;
+    if (monitor.artifactFormat != "rgba8" && monitor.artifactFormat != "rgba16f-linear-srgb" && monitor.artifactFormat != "png") return false;
     if (!monitor.artifactPath.empty() && (monitor.artifactWidth <= 0 || monitor.artifactHeight <= 0))
         return false;
     if (!monitor.cursorArtifactPath.empty() && (monitor.cursorArtifactWidth <= 0 || monitor.cursorArtifactHeight <= 0))
@@ -433,7 +433,7 @@ bool windowValue(const Json& obj, WindowInfo& out) {
         !boolValue(obj, "selectable", window.selectable, false) || !boolValue(obj, "stagePreview", window.stagePreview, false))
         return false;
 
-    if (window.artifactFormat != "rgba8" && window.artifactFormat != "rgba16f-linear-srgb") return false;
+    if (window.artifactFormat != "rgba8" && window.artifactFormat != "rgba16f-linear-srgb" && window.artifactFormat != "png") return false;
     if (!window.artifactPath.empty() && (window.artifactWidth <= 0 || window.artifactHeight <= 0))
         return false;
     if (!window.realBackgroundPath.empty() && (window.realBackgroundWidth <= 0 || window.realBackgroundHeight <= 0))

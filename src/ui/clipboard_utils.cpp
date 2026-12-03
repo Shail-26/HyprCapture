@@ -1,4 +1,5 @@
 #include "ui/clipboard_utils.hpp"
+#include "ui/gnome_bridge.hpp"
 #include "shared/process_environment.hpp"
 #include "shared/ocr_result.hpp"
 #include "shared/trusted_path.hpp"
@@ -164,9 +165,42 @@ bool urlsWithinLimit(const QList<QUrl>& urls) {
     return true;
 }
 
+bool writePrivateFile(const QString& path, const QByteArray& bytes);
+
+// GNOME: hand the clipboard to the shell extension, which owns it after this
+// helper exits. The extension reads, then deletes, a private handoff file.
+bool sendGnomeClipboardFile(const QString& handoff, const QString& mimeType) {
+    if (gnome::sendBridgeEvent({{QStringLiteral("type"), QStringLiteral("copy")},
+                                {QStringLiteral("path"), handoff},
+                                {QStringLiteral("mime"), mimeType}}))
+        return true;
+    QFile::remove(handoff);
+    return false;
+}
+
+bool copyBytesThroughGnomeBridge(const QByteArray& bytes, const QString& mimeType) {
+    const QString handoff = runtimeFile(QStringLiteral("gnome-clipboard"), QString{});
+    if (bytes.isEmpty() || handoff.isEmpty() || !writePrivateFile(handoff, bytes))
+        return false;
+    return sendGnomeClipboardFile(handoff, mimeType);
+}
+
+bool copyFileThroughGnomeBridge(const QString& path, bool consume, const QString& mimeType) {
+    const QString handoff = runtimeFile(QStringLiteral("gnome-clipboard"), QString{});
+    if (handoff.isEmpty())
+        return false;
+    const bool ready = consume && pathIsInPrivateRuntimeRoot(path) ? QFile::rename(path, handoff) : QFile::copy(path, handoff);
+    if (!ready)
+        return false;
+    QFile::setPermissions(handoff, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return sendGnomeClipboardFile(handoff, mimeType);
+}
+
 bool copyBytesWithWlCopy(const QByteArray& bytes, const QString& mimeType) {
     if (bytes.isEmpty())
         return false;
+    if (gnome::bridgeEnabled())
+        return copyBytesThroughGnomeBridge(bytes, mimeType);
 
     const QString program = wlCopyProgram();
     if (program.isEmpty())
@@ -275,6 +309,8 @@ bool copyFileWithWlCopyDetached(const QString& path, const QString& mimeType, bo
         return false;
     if (removeAfterCopy && !pathIsInPrivateRuntimeRoot(path))
         return false;
+    if (gnome::bridgeEnabled())
+        return copyFileThroughGnomeBridge(path, removeAfterCopy, mimeType);
 
     const QString program = wlCopyProgram();
     if (program.isEmpty())

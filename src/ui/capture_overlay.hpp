@@ -66,6 +66,11 @@ class CaptureOverlay final : public QMainWindow, public hyprcapture::ui::Session
     bool isEditing() const { return m_editing; }
     void setOverlayActive(bool active);
     void adoptInteractionState(const CaptureOverlay& source);
+    // GNOME: open the in-place editor over a result the shell already
+    // rendered. desktopRect is in desktop logical coordinates. A window image
+    // comes from the window itself (covered windows included), so the region
+    // is not resizable: resizing would re-render it from the frozen monitor.
+    bool beginExternalEdit(const QRect& desktopRect, const QImage& image, bool fixedImage);
 
   signals:
     void activationRequested();
@@ -391,6 +396,7 @@ class CaptureOverlay final : public QMainWindow, public hyprcapture::ui::Session
     QPushButton* m_hdrButton = nullptr;
     bool m_hasHdrScreen = false;
     QPushButton*  m_recordToggle = nullptr;
+    bool          m_externalEdit = false; // GNOME: no window images, no recording backend yet.
     QPushButton*  m_confirmButton = nullptr;
     QLabel*      m_status = nullptr;
     QImage       m_desktopImage;

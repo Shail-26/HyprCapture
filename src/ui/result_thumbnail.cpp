@@ -5,7 +5,7 @@
 #include "ui/i18n.hpp"
 #include "ui/screenshot_notification.hpp"
 
-#include <LayerShellQt/Window>
+#include "ui/layer_shell_compat.hpp"
 
 #include <QApplication>
 #include <QCloseEvent>

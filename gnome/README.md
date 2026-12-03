@@ -1,0 +1,124 @@
+# HyprCapture for GNOME
+
+GNOME port of HyprCapture, in progress. See [`../PLAN.md`](../PLAN.md) for the full plan and status.
+
+On Hyprland, HyprCapture is a compositor plugin plus a Qt helper. GNOME's compositor doesn't load C++ plugins, so here the plugin's job goes to a **GNOME Shell extension** (`extension/`). The Qt helper is reused, built with `-DHYPRCAPTURE_BACKEND=gnome`.
+
+## What works now (Phase 1, start of Phase 2)
+
+| Feature | Status |
+|---|---|
+| Frozen-screen overlay, opens without reading pixels back | Done |
+| Modes: Auto (drag = region, click = window), Region, Window, Screen | Done |
+| Window capture of covered windows, cropped to the frame (no CSD shadow) | Done |
+| Scroll wheel walks down the window stack in window mode | Done |
+| Save to file, clipboard, notification with "Show in Files" | Done |
+| Shortcuts: Super+Shift+S overlay, Super+Shift+W window mode, Super+Shift+F full screen | Done |
+| Optional takeover of the Print key, given back on disable | Done |
+| Adjustable regions: resize handles, move by dragging, arrow-key nudging | Done |
+| Magnifier next to the pointer | Done |
+| Preferences window, with a shortcut editor on the Shortcuts page | Done |
+| Annotation editor from the Qt helper, opened in place after a selection | Done (needs the helper, see below) |
+| OCR and pins from the editor | Present in the editor, untested on GNOME |
+| Thumbnail, floating pins, scroll capture, recording | Later phases |
+
+Overlay keys: **Esc** cancels, **Enter** captures, **A / R / W / S** switch mode, right click cancels.
+
+After you drag a region it stays adjustable: drag the **handles** to resize, drag **inside** to move, click outside to start again. **Arrow keys** move it (Shift: 10 px) and **Ctrl+arrows** resize it. **Enter**, a **double-click** or **Capture** takes it. Before you drag, arrow keys move the pointer one pixel at a time, and the **magnifier** next to the pointer shows exactly which pixel you are on. Both can be turned off in the preferences (Capture → Adjust regions before capturing / Magnifier).
+
+Shortcuts are changed in the preferences, on the **Shortcuts** page: click a shortcut and press the new keys.
+
+## Install the extension
+
+```sh
+gnome/install-extension.sh          # copy into ~/.local/share/gnome-shell/extensions
+gnome/install-extension.sh --link   # or symlink, while developing
+```
+
+On Wayland, log out and back in once so GNOME Shell finds it, then:
+
+```sh
+gnome-extensions enable hyprcapture-gnome@local
+```
+
+Remove it with `gnome/install-extension.sh --remove`.
+
+> **Careful while developing.** The extension runs inside GNOME Shell. A bad
+> change can freeze the desktop, and on Wayland a shell crash ends the whole
+> session with all open apps. Try changes in the smoke test below first.
+
+Logs and capture timings:
+
+```sh
+journalctl --user -f -o cat /usr/bin/gnome-shell | grep hyprcapture
+```
+
+## Use the annotation editor
+
+After you select something, the extension can open HyprCapture's Qt editor in place: draw, add text, blur, OCR or pin, then **Enter** or ✓ to save and copy, **Esc** or ✗ to throw it away. Without the helper, captures are saved directly as before.
+
+1. Build the helper (see below).
+2. Tell the extension where it is, either in the preferences (**Editor → Helper program**) or with:
+
+   ```sh
+   gsettings --schemadir ~/.local/share/gnome-shell/extensions/hyprcapture-gnome@local/schemas \
+     set org.gnome.shell.extensions.hyprcapture-gnome helper-path "$PWD/build-gnome/hyprcapture-ui"
+   ```
+
+   Leave it empty to use `hyprcapture-ui` from `PATH`. **Editor → Open the editor after selecting** turns the editor off.
+
+How it works: while the overlay is open, the extension encodes the frozen monitors to PNG in the background, in `/dev/shm/hyprcapture-<uid>` (private to you). When you confirm, it starts the helper as its own Wayland client and keeps the overlay up until the helper's fullscreen window has drawn. Then it removes the overlay, so the editor appears over the same pixels. The helper talks back only through its stdout pipe, for the clipboard and notifications; closing its stdin (disable, screen lock) stops it.
+
+## Test in a throwaway GNOME Shell
+
+```sh
+python3 -I gnome/tests/nested_smoke.py          # add --keep to keep screenshots and the log
+python3 -I gnome/tests/nested_smoke.py --dual   # with a second monitor
+```
+
+This starts a headless `gnome-shell` on a private D-Bus session. Settings and XDG dirs all live in a temp directory, so your real session, settings and Pictures folder are not touched. It loads the extension, opens a GTK4 test window and drives everything with virtual input devices: shortcuts, dragging, clicking, Esc. Then it checks the output files pixel-exactly, the clipboard, the Print-key takeover and cleanup on disable, and prints capture timings.
+
+If `build-gnome/hyprcapture-ui` exists (or `HC_HELPER=/path/to/hyprcapture-ui`), it also checks the editor:
+- it opens in place, pixel for pixel, on the right monitor;
+- Enter saves and copies through the extension; Esc cancels;
+- disabling the extension, `kill -9` of the helper and a broken helper all leave the shell clean.
+
+The helper writes a few files to `/dev/shm/hyprcapture-<uid>` while it runs; the test checks none are left behind.
+
+`gnome/tests/unsafe-mode-helper/` is a test-only extension that lets the harness call `org.gnome.Shell.Eval`. **Never install it in a real session.**
+
+## Build the helper for GNOME
+
+```sh
+cmake -S . -B build-gnome -G Ninja -DHYPRCAPTURE_BACKEND=gnome
+cmake --build build-gnome
+```
+
+The `gnome` backend skips the Hyprland plugin, the `hyprcapture-shot` CLI and the LayerShellQt dependency (`src/ui/layer_shell_compat.hpp` stubs it out). It still needs the usual helper dependencies; on Arch, `nlohmann-json` must be installed as well.
+
+GNOME-specific helper code: `src/ui/gnome_session.{hpp,cpp}` (the extension's session file), `src/ui/gnome_bridge.hpp` (events back to the extension) and `CaptureOverlay::beginExternalEdit()`. All of it is inactive unless the helper is started with `--gnome-bridge` / `--gnome-session`.
+
+## Layout
+
+```
+extension/
+  extension.js        enable/disable, shortcuts
+  prefs.js            Adwaita preferences window
+  lib/snapshot.js     freezes the stage and every window (GPU only)
+  lib/overlay.js      selection UI and input handling
+  lib/controller.js   one capture at a time: snapshot -> overlay -> editor or output
+  lib/editor.js       stages monitor PNGs, starts the helper, hands over to it
+  lib/helper.js       runs hyprcapture-ui as a Wayland client, reads its events
+  lib/runtime.js      the helper's private runtime folder
+  lib/output.js       PNG encode, file, clipboard, notification
+  lib/printKey.js     optional Print-key takeover
+  lib/accelerator.js  key press -> shortcut, for the shortcut editor
+  lib/log.js          logging and timings
+  schemas/            GSettings
+tests/
+  nested_smoke.py     end-to-end test in a headless shell
+  accelerator_test.js unit test for the shortcut editor (gjs -m gnome/tests/accelerator_test.js)
+  test_window.py      GTK4 window used by the test
+  unsafe-mode-helper/ test-only, enables Eval in the throwaway shell
+install-extension.sh
+```

@@ -20,3 +20,6 @@ __pycache__/
 
 # Read-only OCR references can contain private paths.
 .ref/
+
+# GNOME extension: schemas are compiled at install time.
+gnome/extension/schemas/gschemas.compiled
