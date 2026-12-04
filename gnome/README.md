@@ -4,7 +4,7 @@ GNOME port of HyprCapture, in progress. See [`../PLAN.md`](../PLAN.md) for the f
 
 On Hyprland, HyprCapture is a compositor plugin plus a Qt helper. GNOME's compositor doesn't load C++ plugins, so here the plugin's job goes to a **GNOME Shell extension** (`extension/`). The Qt helper is reused, built with `-DHYPRCAPTURE_BACKEND=gnome`.
 
-## What works now (Phase 1, start of Phase 2)
+## What works now (Phases 1–3)
 
 | Feature | Status |
 |---|---|
@@ -19,14 +19,23 @@ On Hyprland, HyprCapture is a compositor plugin plus a Qt helper. GNOME's compos
 | Magnifier next to the pointer | Done |
 | Preferences window, with a shortcut editor on the Shortcuts page | Done |
 | Annotation editor from the Qt helper, opened in place after a selection | Done (needs the helper, see below) |
-| OCR and pins from the editor | Present in the editor, untested on GNOME |
-| Thumbnail, floating pins, scroll capture, recording | Later phases |
+| Thumbnail after each capture: open, copy, pin, save, delete; swipe to close or delete | Done |
+| Pinned images floating above all windows: drag, zoom, close | Done |
+| Window backgrounds: transparent, system, white, black, what is behind the window | Done |
+| OCR from the editor | Present in the editor, untested on GNOME |
+| Scroll capture, recording | Later phases |
 
 Overlay keys: **Esc** cancels, **Enter** captures, **A / R / W / S** switch mode, right click cancels.
 
 After you drag a region it stays adjustable: drag the **handles** to resize, drag **inside** to move, click outside to start again. **Arrow keys** move it (Shift: 10 px) and **Ctrl+arrows** resize it. **Enter**, a **double-click** or **Capture** takes it. Before you drag, arrow keys move the pointer one pixel at a time, and the **magnifier** next to the pointer shows exactly which pixel you are on. Both can be turned off in the preferences (Capture → Adjust regions before capturing / Magnifier).
 
 Shortcuts are changed in the preferences, on the **Shortcuts** page: click a shortcut and press the new keys.
+
+**Thumbnail.** After a capture, a small preview appears in the bottom-right corner (or another corner, see the preferences). **Click** it to open the file, **right-click** for Open with, Copy image, Pin, Save, Show in Files and Delete. **Swipe right** (two-finger scroll or the mouse wheel) to close it, **swipe down** to delete the screenshot and put back what was on the clipboard before. It closes by itself after 5 seconds unless the pointer is on it.
+
+**Pins.** Pin a capture from the thumbnail menu, or press **P** in the editor to pin it exactly where it was. A pin floats above every window on every workspace. **Drag** to move it, drag a **corner handle** to resize it (the aspect ratio is kept), **scroll** to zoom, **middle-click** or its **×** to close, **right-click** for Copy, Save, Actual size and Close all. Pins hide while the overview is open. They close when you lock the screen.
+
+**Window backgrounds.** Window captures keep transparent rounded corners by default. **Capture → Window background** can fill them with white, black, the system style's colour, or what was really behind the window on screen.
 
 ## Install the extension
 
@@ -67,7 +76,7 @@ After you select something, the extension can open HyprCapture's Qt editor in pl
 
    Leave it empty to use `hyprcapture-ui` from `PATH`. **Editor → Open the editor after selecting** turns the editor off.
 
-How it works: while the overlay is open, the extension encodes the frozen monitors to PNG in the background, in `/dev/shm/hyprcapture-<uid>` (private to you). When you confirm, it starts the helper as its own Wayland client and keeps the overlay up until the helper's fullscreen window has drawn. Then it removes the overlay, so the editor appears over the same pixels. The helper talks back only through its stdout pipe, for the clipboard and notifications; closing its stdin (disable, screen lock) stops it.
+How it works: while the overlay is open, the extension encodes the frozen monitors to PNG in the background, in `/dev/shm/hyprcapture-<uid>` (private to you). When you confirm, it starts the helper as its own Wayland client and keeps the overlay up until the helper's fullscreen window has drawn. Then it removes the overlay, so the editor appears over the same pixels. The helper talks back only through its stdout pipe, for the clipboard, notifications, pins and the result thumbnail; closing its stdin (disable, screen lock) stops it.
 
 ## Test in a throwaway GNOME Shell
 
@@ -110,7 +119,11 @@ extension/
   lib/editor.js       stages monitor PNGs, starts the helper, hands over to it
   lib/helper.js       runs hyprcapture-ui as a Wayland client, reads its events
   lib/runtime.js      the helper's private runtime folder
-  lib/output.js       PNG encode, file, clipboard, notification
+  lib/output.js       PNG encode, window backgrounds, file, clipboard, notification
+  lib/thumbnail.js    result thumbnail in a corner
+  lib/pins.js         pinned images
+  lib/images.js       PNG -> St.ImageContent
+  lib/contextMenu.js  popup menu at a point, for the thumbnail and pins
   lib/printKey.js     optional Print-key takeover
   lib/accelerator.js  key press -> shortcut, for the shortcut editor
   lib/log.js          logging and timings

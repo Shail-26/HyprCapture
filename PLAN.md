@@ -9,7 +9,7 @@ Target: GNOME Shell 51 on Wayland (developed on 51.1, Arch Linux). Working branc
 | 0. Setup and experiments | **Mostly done.** GNOME build option done; experiments A (headless) and C done; B (Mutter screen cast) not started |
 | 1. Screenshot MVP in the extension | **Done in the test shell.** Overlay, modes, window capture, resize handles, arrow-key nudging, magnifier, output, shortcut editor and Print takeover done and tested; real-hardware tests still to do |
 | 2. Helper fork, bridge, editor | **Started.** The helper's editor opens in place after a selection; save, copy, notifications, cancel, lock and crash handling done and tested; windowed editor, OCR/watermark settings and real-hardware tests still to do |
-| 3. Thumbnail, pins, window options | Not started |
+| 3. Thumbnail, pins, window options | **Done in the test shell.** Thumbnail (menu, swipe to close or delete, timeout), pins (from the thumbnail and from the editor's P), window backgrounds (white, black, system, real) done and tested; real-hardware tests still to do |
 | 4. Scrolling screenshots | Not started |
 | 5. Recording | Not started |
 | 6. Packaging | Not started |
@@ -75,7 +75,7 @@ GNOME Shell's own screenshot D-Bus API only answers an allowlist of callers, so 
 4. **Private channel between extension and helper.**
    - The extension can capture anything on screen. An open capture API on the session bus would let any process take silent screenshots, which is exactly what GNOME locks down.
    - ~~Peer-to-peer `Gio.DBusServer` with a PID check.~~ **Changed in Phase 2:** the extension launches the helper itself (`Meta.WaylandClient`), so the helper's stdin and stdout pipes are private by construction. No socket, no bus name, no PID race.
-   - stdout: one JSON event per line from the helper (`copy`, `notify`; `src/ui/gnome_bridge.hpp`).
+   - stdout: one JSON event per line from the helper (`copy`, `notify`, and since Phase 3 `pin` and `result`; `src/ui/gnome_bridge.hpp`).
    - stdin: closing it or writing `cancel` stops the helper. It is also the helper's lock channel: `SessionLockGuard` watches it as it watches Hyprland's lock socket.
    - Images travel as PNG files in the helper's existing private runtime folder (`/dev/shm/hyprcapture-<uid>`, 0700, files 0600).
 5. **Settings live in GSettings with a `prefs.js` window.** The extension passes them to the helper in `CaptureSession.defaults`.
@@ -180,8 +180,26 @@ Still to do:
   - open, copy, show in folder, delete and close;
   - swipe right to close, swipe down to delete and restore the previous clipboard.
   - It's in St because a Qt window would take keyboard focus when it appears, and Wayland has no "don't focus me".
-- **Pins:** reuse `pinned_image.cpp` as helper windows; the extension keeps them on top, on all workspaces and hidden from Alt+Tab.
-- **Window options:** white, black or transparent background; "real background" approximated from `org.gnome.desktop.background`.
+- **Pins:** ~~reuse `pinned_image.cpp` as helper windows~~ **Changed:** drawn by the extension too (chrome actors), for the same reason as the thumbnail. A helper window can't keep itself on top or appear without focus on Wayland, and upstream's pin is a full-screen layer surface per monitor, which has no GNOME equivalent.
+- **Window options:** white, black or transparent background; ~~"real background" approximated from `org.gnome.desktop.background`~~ **changed:** "real" comes from the frozen screen (see below).
+
+Done (tested in the headless shell, 61 checks with `--dual`):
+
+- [x] Thumbnail in a chosen corner of the work area, fades in, closes after `thumbnail-timeout` seconds unless hovered or its menu is open.
+- [x] Click opens the file; right click opens a menu: Open, Open with, Copy image, Pin, Save (when not saved), Show in Files, Delete, Close.
+- [x] Swipe right (wheel or two-finger scroll) closes; swipe down moves the file to the trash (deletes it where there is no trash) and puts the previous clipboard back.
+- [x] A new capture replaces the thumbnail and never contains it.
+- [x] The editor's result gets a thumbnail too: the helper sends a `result` event (saved path, or empty when only copied).
+- [x] Pins: from the thumbnail menu (fitted and centred), or **P** in the editor (in place, same rectangle). Drag to move, drag a corner handle to resize (aspect ratio kept, opposite corner fixed), scroll to zoom around the pointer, middle click or the close button to close, right-click menu (Copy, Save, Actual size, Close, Close all). Above all windows, on every workspace, out of Alt+Tab, hidden in the overview.
+- [x] Window backgrounds: transparent (default), follow-system, white, black, real. "Real" uses the frozen screen itself rather than the wallpaper: wherever the window isn't opaque (rounded corners, shadow), the pixel is what was on screen there. That is exact unless another window covered those pixels.
+- [x] A wheel notch arrives twice in Clutter (as itself and emulated as smooth scroll); all scroll handlers, the overlay's included, now count it once.
+
+Still to do:
+
+- [ ] Dragging the thumbnail into another app as a file. The shell can't start a Wayland drag-and-drop to clients; this would need a helper window.
+- [ ] Pins and the thumbnail close when the screen locks (the extension is disabled while locked).
+- [ ] Esc to close a pin: pins never take keyboard focus.
+- [ ] Real hardware: HiDPI and fractional scaling for the thumbnail and pins.
 
 ### Phase 4: Scrolling screenshots (~3–4 weeks)
 

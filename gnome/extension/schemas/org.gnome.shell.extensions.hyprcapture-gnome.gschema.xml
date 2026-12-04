@@ -91,6 +91,39 @@
       <default>true</default>
       <summary>Crop window captures to the window frame, dropping client-side shadows</summary>
     </key>
+    <key name="window-background" type="s">
+      <choices>
+        <choice value="transparent"/>
+        <choice value="follow-system"/>
+        <choice value="white"/>
+        <choice value="black"/>
+        <choice value="real"/>
+      </choices>
+      <default>'transparent'</default>
+      <summary>What fills the transparent parts of window captures (rounded corners, shadows)</summary>
+      <description>real: the screen as it was behind the window when the overlay opened.</description>
+    </key>
+
+    <!-- Thumbnail -->
+    <key name="show-thumbnail" type="b">
+      <default>true</default>
+      <summary>Show a thumbnail of the capture in a corner of the screen</summary>
+    </key>
+    <key name="thumbnail-position" type="s">
+      <choices>
+        <choice value="bottom-right"/>
+        <choice value="bottom-left"/>
+        <choice value="top-right"/>
+        <choice value="top-left"/>
+      </choices>
+      <default>'bottom-right'</default>
+      <summary>Corner of the screen for the thumbnail</summary>
+    </key>
+    <key name="thumbnail-timeout" type="i">
+      <range min="0" max="60"/>
+      <default>5</default>
+      <summary>Seconds before the thumbnail closes by itself; 0 keeps it until closed</summary>
+    </key>
 
     <!-- Editor (Qt helper) -->
     <key name="open-editor" type="b">

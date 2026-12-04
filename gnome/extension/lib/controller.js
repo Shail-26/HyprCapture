@@ -8,11 +8,23 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {CaptureOverlay} from './overlay.js';
 import {EditorLauncher} from './editor.js';
 import {deliver} from './output.js';
+import {PinManager} from './pins.js';
+import {ResultThumbnail} from './thumbnail.js';
 import {monitorAt, takeSnapshot} from './snapshot.js';
 import {Timings, error as logError, info} from './log.js';
 
 function clamp(value, min, max) {
     return Math.max(min, Math.min(value, max));
+}
+
+/** @returns {number} index of the monitor showing most of the selection */
+function selectionMonitor(snapshot, selection) {
+    let rect;
+    if (selection.kind === 'window')
+        rect = selection.window.frame;
+    else
+        rect = selection.kind === 'screen' ? selection.monitor : selection.rect;
+    return monitorAt(snapshot.monitors, rect.x + rect.width / 2, rect.y + rect.height / 2)?.index ?? -1;
 }
 
 export class CaptureController {
@@ -26,7 +38,12 @@ export class CaptureController {
         this._stagingIdleId = 0;
         this._opening = false;
         this._destroyed = false;
-        this._editor = new EditorLauncher(settings);
+        this._thumbnail = null;
+        this._pins = new PinManager(settings);
+        this._editor = new EditorLauncher(settings, {
+            onResult: result => this._onEditorResult(result),
+            onPin: (file, rect, monitorIndex) => this._pins.pin({file}, {rect, monitorIndex}),
+        });
     }
 
     get overlayOpen() {
@@ -38,6 +55,8 @@ export class CaptureController {
         if (this._overlay || this._opening || this._destroyed || Main.sessionMode.isLocked)
             return;
         this._opening = true;
+        // The previous thumbnail must not end up in the frozen screen.
+        this._dismissThumbnail();
         const timings = new Timings(this._settings, `overlay(${mode})`);
         let snapshot = null;
         let overlay = null;
@@ -110,6 +129,7 @@ export class CaptureController {
     async captureFullscreen() {
         if (this._overlay || this._opening || this._destroyed || Main.sessionMode.isLocked)
             return;
+        this._dismissThumbnail();
         const timings = new Timings(this._settings, 'fullscreen');
         let snapshot = null;
         try {
@@ -163,6 +183,52 @@ export class CaptureController {
         this._destroyed = true;
         this.closeOverlay();
         this._editor.destroy();
+        this._dismissThumbnail();
+        this._pins.destroy();
+    }
+
+    _dismissThumbnail() {
+        this._thumbnail?.destroy();
+        this._thumbnail = null;
+    }
+
+    /**
+     * @param {object} params - see ResultThumbnail.show
+     */
+    async _showThumbnail(params) {
+        if (this._destroyed || !this._settings.get_boolean('show-thumbnail'))
+            return;
+        try {
+            const thumbnail = await ResultThumbnail.show({
+                ...params,
+                settings: this._settings,
+                onPin: source => this._pinImage(source, params.monitorIndex),
+                onClosed: t => {
+                    if (this._thumbnail === t)
+                        this._thumbnail = null;
+                },
+            });
+            // A capture started meanwhile, or the extension went away.
+            if (this._destroyed || this._overlay || this._opening) {
+                thumbnail.destroy();
+                return;
+            }
+            this._dismissThumbnail();
+            this._thumbnail = thumbnail;
+        } catch (e) {
+            logError(e, 'showing the thumbnail');
+        }
+    }
+
+    _pinImage(source, monitorIndex) {
+        this._pins.pin(source, {monitorIndex}).catch(e => logError(e, 'pinning'));
+    }
+
+    _onEditorResult({file, copied, previousClipboard, monitorIndex}) {
+        const image = file ? {file} : copied ? {bytes: copied} : null;
+        if (!image)
+            return;
+        this._showThumbnail({image, file, previousClipboard, monitorIndex});
     }
 
     async _onSelect(selection) {
@@ -223,7 +289,40 @@ export class CaptureController {
         const target = result.file ? ` -> ${result.file.get_path()}` : '';
         const detail = request.description ? ` (${request.description})` : '';
         timings.flush(`${result.width}x${result.height}${target}${detail}`);
+        if (result.file || result.copied) {
+            this._showThumbnail({
+                image: {bytes: result.bytes},
+                file: result.file,
+                previousClipboard: result.previousClipboard,
+                monitorIndex: selectionMonitor(snapshot, selection),
+            });
+        }
         return result;
+    }
+
+    /**
+     * @param {object} snapshot
+     * @param {{x: number, y: number, width: number, height: number}} rect -
+     *   what the window image covers, in logical stage coordinates
+     * @returns {import('./output.js').WindowBackground|null}
+     */
+    _windowBackground(snapshot, rect) {
+        const mode = this._settings.get_string('window-background');
+        if (mode === 'transparent')
+            return null;
+        let stage = null;
+        if (mode === 'real') {
+            const s = snapshot.scale;
+            stage = {
+                texture: snapshot.content.get_texture(),
+                geometry: [
+                    Math.round(rect.x * s), Math.round(rect.y * s),
+                    Math.round(rect.width * s), Math.round(rect.height * s),
+                ],
+                scale: s,
+            };
+        }
+        return {mode, stage};
     }
 
     /**
@@ -256,6 +355,7 @@ export class CaptureController {
                 geometry,
                 scale: texScale,
                 cursor: null,
+                background: this._windowBackground(snapshot, geometry ? w.frame : w.buffer),
                 description: `window ${w.id} texture=${texWidth}x${texHeight} buffer=${w.buffer.width}x${w.buffer.height} frame=${w.frame.width}x${w.frame.height}`,
             };
         }

@@ -3,7 +3,8 @@
 // Shortcuts, frozen-screen overlay, region / window / screen capture and
 // file + clipboard + notification output live here (Phase 1). After a
 // selection, the Qt helper's annotation editor takes over in place when the
-// helper is installed (Phase 2, lib/editor.js). See PLAN.md.
+// helper is installed (Phase 2, lib/editor.js). The result thumbnail, pins and
+// window backgrounds are drawn here too (Phase 3). See PLAN.md.
 
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';

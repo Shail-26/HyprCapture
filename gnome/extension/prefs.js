@@ -20,6 +20,21 @@ const SCOPES = [
     ['all', 'All monitors'],
 ];
 
+const WINDOW_BACKGROUNDS = [
+    ['transparent', 'Transparent'],
+    ['follow-system', 'Follow the system style'],
+    ['white', 'White'],
+    ['black', 'Black'],
+    ['real', 'What is behind the window'],
+];
+
+const THUMBNAIL_POSITIONS = [
+    ['bottom-right', 'Bottom right'],
+    ['bottom-left', 'Bottom left'],
+    ['top-right', 'Top right'],
+    ['top-left', 'Top left'],
+];
+
 const SHORTCUTS = [
     ['open-overlay', 'Open overlay'],
     ['open-overlay-window', 'Open overlay in window mode'],
@@ -48,6 +63,14 @@ function comboRow(settings, key, title, choices) {
 function switchRow(settings, key, title, subtitle = '') {
     const row = new Adw.SwitchRow({title, subtitle});
     settings.bind(key, row, 'active', Gio.SettingsBindFlags.DEFAULT);
+    return row;
+}
+
+function spinRow(settings, key, title, subtitle, lower, upper) {
+    const row = Adw.SpinRow.new_with_range(lower, upper, 1);
+    row.title = title;
+    row.subtitle = subtitle;
+    settings.bind(key, row, 'value', Gio.SettingsBindFlags.DEFAULT);
     return row;
 }
 
@@ -166,6 +189,7 @@ export default class HyprCapturePreferences extends ExtensionPreferences {
         capture.add(switchRow(settings, 'include-cursor', 'Include pointer'));
         capture.add(switchRow(settings, 'remove-window-shadow', 'Remove window shadows',
             'Crop window captures to the window outline'));
+        capture.add(comboRow(settings, 'window-background', 'Window background', WINDOW_BACKGROUNDS));
         page.add(capture);
 
         const output = new Adw.PreferencesGroup({title: 'Output'});
@@ -175,6 +199,20 @@ export default class HyprCapturePreferences extends ExtensionPreferences {
         output.add(switchRow(settings, 'copy-to-clipboard', 'Copy to clipboard'));
         output.add(switchRow(settings, 'show-notification', 'Show notification'));
         page.add(output);
+
+        const thumbnail = new Adw.PreferencesGroup({
+            title: 'Thumbnail',
+            description: 'Click to open, right-click for more. Swipe right to close, swipe down to delete.',
+        });
+        thumbnail.add(switchRow(settings, 'show-thumbnail', 'Show a thumbnail after capturing'));
+        const position = comboRow(settings, 'thumbnail-position', 'Position', THUMBNAIL_POSITIONS);
+        const timeout = spinRow(settings, 'thumbnail-timeout', 'Close after (seconds)',
+            '0 keeps it until closed', 0, 60);
+        for (const row of [position, timeout]) {
+            settings.bind('show-thumbnail', row, 'sensitive', Gio.SettingsBindFlags.GET);
+            thumbnail.add(row);
+        }
+        page.add(thumbnail);
 
         const editor = new Adw.PreferencesGroup({
             title: 'Editor',

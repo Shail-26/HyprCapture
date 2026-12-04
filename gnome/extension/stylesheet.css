@@ -78,3 +78,50 @@
     font-size: 9pt;
     font-feature-settings: "tnum";
 }
+
+/* Result thumbnail (lib/thumbnail.js): a framed card that stands out on
+   light and dark wallpapers alike. The frame is 6 px (FRAME in the JS):
+   2 px border + 4 px of card around the image. */
+.hc-thumbnail {
+    background-color: rgba(28, 28, 30, 0.96);
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    border-radius: 12px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.6);
+}
+
+.hc-thumbnail:hover {
+    border-color: #3584e4;
+}
+
+/* Revealed above the image while it is swiped down. */
+.hc-thumbnail-delete {
+    background-color: #c01c28;
+    border-radius: 6px;
+}
+
+.hc-thumbnail-bin {
+    color: #ffffff;
+}
+
+/* Pinned images (lib/pins.js). */
+.hc-pin {
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+.hc-pin-close {
+    background-color: rgba(30, 32, 36, 0.85);
+    color: #ffffff;
+    border-radius: 8px;
+}
+
+.hc-pin-close:hover {
+    background-color: rgba(210, 45, 55, 0.95);
+}
+
+/* Resize handles on a pin's corners. */
+.hc-pin-handle {
+    background-color: #ffffff;
+    border: 2px solid #3584e4;
+    border-radius: 6px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}

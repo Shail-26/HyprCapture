@@ -71,10 +71,26 @@ class Staging {
     }
 }
 
+/**
+ * @typedef {object} EditorResult
+ * @property {Gio.File|null} file - the saved capture
+ * @property {GLib.Bytes|null} copied - the PNG put on the clipboard
+ * @property {{mime: string, bytes: GLib.Bytes}|null} previousClipboard
+ * @property {number} monitorIndex
+ */
+
 export class EditorLauncher {
-    /** @param {Gio.Settings} settings */
-    constructor(settings) {
+    /**
+     * @param {Gio.Settings} settings
+     * @param {object} hooks
+     * @param {(result: EditorResult) => void} hooks.onResult - the editor finished a capture
+     * @param {(file: Gio.File, rect: object, monitorIndex: number) => Promise} hooks.onPin -
+     *   pin an image; the file is deleted once the promise settles
+     */
+    constructor(settings, {onResult, onPin}) {
         this._settings = settings;
+        this._onResult = onResult;
+        this._onPin = onPin;
         /** @type {Set<HelperProcess>} */
         this._helpers = new Set();
         this._cleaned = false;
@@ -192,9 +208,16 @@ export class EditorLauncher {
         await sessionFile.replace_contents_bytes_async(bytes, null, false,
             Gio.FileCreateFlags.PRIVATE, null);
 
+        // What this helper has done so far, for its result thumbnail.
+        const state = {monitorIndex: monitor.index, copied: null, previousClipboard: null};
+        // One event at a time: "result" must see what "copy" did.
+        let queue = Promise.resolve();
+        const onEvent = event => {
+            queue = queue.then(() => this._onEvent(staging.dir, state, event));
+        };
         const helper = new HelperProcess(
             [helperPath, '--gnome-bridge', '--gnome-session', sessionFile.get_path()],
-            {monitorIndex: monitor.index, onEvent: event => this._onEvent(staging.dir, event)});
+            {monitorIndex: monitor.index, onEvent});
         this._helpers.add(helper);
         helper.exited.then(status => {
             this._helpers.delete(helper);
@@ -227,7 +250,7 @@ export class EditorLauncher {
         this._helpers.clear();
     }
 
-    async _onEvent(dir, event) {
+    async _onEvent(dir, state, event) {
         try {
             switch (event.type) {
             case 'copy': {
@@ -235,20 +258,50 @@ export class EditorLauncher {
                 if (!isRuntimeFile(dir, event.path))
                     return;
                 const file = Gio.File.new_for_path(event.path);
+                const mime = String(event.mime);
                 try {
-                    await copyFileToClipboard(file, String(event.mime));
+                    const copied = await copyFileToClipboard(file, mime, {
+                        keepPrevious: this._settings.get_boolean('show-thumbnail'),
+                    });
+                    if (copied && mime === 'image/png') {
+                        state.copied = copied.bytes;
+                        state.previousClipboard = copied.previous;
+                    }
                 } finally {
                     removeQuietly(file);
                 }
                 break;
             }
             case 'notify': {
-                const path = typeof event.path === 'string' && GLib.path_is_absolute(event.path) &&
-                    GLib.file_test(event.path, GLib.FileTest.IS_REGULAR) ? event.path : null;
+                const path = regularFile(event.path);
                 showNotification({
                     title: String(event.title ?? 'HyprCapture'),
                     body: String(event.body ?? ''),
                     file: path ? Gio.File.new_for_path(path) : null,
+                });
+                break;
+            }
+            case 'pin': {
+                if (!isRuntimeFile(dir, event.path))
+                    return;
+                const file = Gio.File.new_for_path(event.path);
+                const rect = ['x', 'y', 'width', 'height'].every(k => Number.isFinite(event[k])) &&
+                    event.width > 0 && event.height > 0
+                    ? {x: event.x, y: event.y, width: event.width, height: event.height} : null;
+                try {
+                    await this._onPin(file, rect, state.monitorIndex);
+                } finally {
+                    removeQuietly(file);
+                }
+                break;
+            }
+            case 'result': {
+                const path = regularFile(event.path);
+                this._onResult({
+                    file: path ? Gio.File.new_for_path(path) : null,
+                    copied: state.copied,
+                    previousClipboard: state.previousClipboard,
+                    monitorIndex: state.monitorIndex,
                 });
                 break;
             }
@@ -259,4 +312,10 @@ export class EditorLauncher {
             logError(e, `helper event ${event.type}`);
         }
     }
+}
+
+/** @returns {string|null} path, if it names an existing regular file */
+function regularFile(path) {
+    return typeof path === 'string' && GLib.path_is_absolute(path) &&
+        GLib.file_test(path, GLib.FileTest.IS_REGULAR) ? path : null;
 }

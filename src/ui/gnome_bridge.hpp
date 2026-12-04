@@ -4,8 +4,9 @@
 //
 // The extension launches the helper itself and reads its stdout pipe. The
 // helper writes one JSON object per line there for the things only the shell
-// can do well on GNOME: owning the clipboard after the helper exits, and
-// showing notifications with a "Show in Files" action. Nothing else can write
+// can do well on GNOME: owning the clipboard after the helper exits, showing
+// notifications with a "Show in Files" action, pins (`pin`) and the result
+// thumbnail (`result`), which must float above windows without focus. Nothing else can write
 // to that pipe, so no socket, D-Bus name or authentication is needed.
 //
 // Header-only so the many targets that compile clipboard_utils.cpp or

@@ -712,6 +712,10 @@ class CaptureOverlay extends St.Widget {
     }
 
     vfunc_scroll_event(event) {
+        // A wheel step arrives twice: as itself and emulated as the other
+        // kind (discrete <-> smooth). Count it once.
+        if (event.is_pointer_emulated())
+            return Clutter.EVENT_STOP;
         if (this._finished || this._press)
             return Clutter.EVENT_PROPAGATE;
         if (this._mode !== Mode.WINDOW && this._mode !== Mode.FUSION)

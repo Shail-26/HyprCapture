@@ -13,6 +13,10 @@ captures the exact region, a click captures a window cropped to its frame,
 Esc cancels, full-screen capture works, the Print-key takeover gives Print
 back, and disabling leaves no actors behind. Timings are printed for Phase 0.
 
+Phase 3: the result thumbnail (position, timeout, swipe right closes, swipe
+down deletes and restores the clipboard, menu, pin), pins (drag, zoom, close,
+hidden in the overview) and window backgrounds (black, white, real).
+
 Phase 2, when the helper is built (build-gnome/hyprcapture-ui): the editor
 opens in place over the selection, Enter saves and copies through the
 extension, Esc closes it, and disabling, killing the helper or a broken helper
@@ -455,6 +459,9 @@ def inner(work, dual):
                       "Print" in rekey["during"] and sorted(rekey["after"]) == sorted(takeover["original"]),
                       json.dumps(rekey))
 
+        thumbnail_checks(shell, results, work, out)
+        pin_checks(shell, results, work, out)
+        background_checks(shell, results, work, out, frame)
         editor_checks(shell, results, work, out, frame, baseline_modals, dual)
         prefs_checks(shell, results, work)
 
@@ -490,6 +497,333 @@ def inner(work, dual):
     print(f"\n{'All checks passed' if not results.failures else f'{len(results.failures)} check(s) failed'}."
           f" Screenshots and log: {work}")
     return 1 if results.failures else 0
+
+
+THUMB = f"{CTRL}._thumbnail"
+PINS = f"{CTRL}._pins"
+
+
+def scroll(shell, direction, count=1):
+    """Discrete wheel steps, as a mouse wheel sends them."""
+    for _ in range(count):
+        shell.js(f"""__hcPointer.notify_discrete_scroll({now_us()},
+            imports.gi.Clutter.ScrollDirection.{direction}, imports.gi.Clutter.ScrollSource.WHEEL); return true;""")
+        time.sleep(0.03)
+
+
+def thumbnail_state(shell):
+    return shell.js(f"""
+        const t = {THUMB};
+        if (!t?.actor) return null;
+        const a = t.actor;
+        // Where it rests (it slides in with a translation).
+        const x = a.x, y = a.y;
+        const area = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+        return {{x, y, width: a.width, height: a.height, imageWidth: a.imageWidth, imageHeight: a.imageHeight,
+                 bin: a.bin.icon_name, binVisible: a.deleteBackdrop.opacity === 255, visible: a.visible && a.mapped,
+                 file: t.file?.get_path() ?? null, menu: !!t._menu,
+                 area: [area.x, area.y, area.width, area.height]}};""")
+
+
+def capture_fullscreen(shell, out):
+    before = set(out.glob("*.png"))
+    keys(shell, "Super_L", "Shift_L", "f")
+    files = wait_until(lambda: new_files(out, before), timeout=8)
+    thumb = wait_until(lambda: (lambda t: t if t and t["visible"] else None)(thumbnail_state(shell)), timeout=5)
+    return (files[0] if files else None), thumb
+
+
+def thumbnail_checks(shell, results, work, out):
+    settings = f"{EXT}.stateObj._settings"
+    shell.js(f"{settings}.set_int('thumbnail-timeout', 0); return true;")
+    move(shell, 600, 400)
+    # Earlier captures left a thumbnail up; the reference must not have it.
+    shell.js(f"{CTRL}._dismissThumbnail(); return true;")
+    time.sleep(0.3)
+    clean = work / "thumbnail-before.png"
+    shell.screenshot(clean)
+
+    shown = None
+
+    # T1. A capture shows the thumbnail in the bottom-right corner of the work area.
+    path, thumb = capture_fullscreen(shell, out)
+    ok = bool(thumb) and thumb["file"] == str(path)
+    if ok:
+        ax, ay, aw, ah = thumb["area"]
+        ok = (abs(thumb["x"] + thumb["width"] - (ax + aw - 24)) <= 1 and
+              abs(thumb["y"] + thumb["height"] - (ay + ah - 24)) <= 1 and
+              thumb["imageWidth"] <= 180 and thumb["imageHeight"] <= 120 and
+              thumb["width"] == thumb["imageWidth"] + 12 and
+              abs(thumb["imageWidth"] / thumb["imageHeight"] - MONITOR[0] / MONITOR[1]) < 0.05)
+    results.check("a capture shows a thumbnail in the bottom-right corner", ok, json.dumps(thumb))
+    if thumb:
+        time.sleep(0.4)  # it fades in
+        shell.screenshot(work / "thumbnail.png")
+
+    # T2. The next capture replaces it, and it is not in that capture.
+    path2, thumb2 = capture_fullscreen(shell, out)
+    if path2 and thumb:
+        grid = [(round(thumb["x"] + thumb["width"] * i / 6), round(thumb["y"] + thumb["height"] * j / 6))
+                for i in range(1, 6) for j in range(1, 6)]
+        before_thumb = load_pixels(clean)
+        # Sanity: the thumbnail did change those pixels on screen...
+        shown = max_pixel_difference(load_pixels(work / "thumbnail.png"), before_thumb, grid) > 10
+        # ...but the next capture has the desktop there.
+        differs = shown and max_pixel_difference(load_pixels(path2), before_thumb, grid) <= 2
+    else:
+        differs = False
+    count = shell.js("return Main.layoutManager.uiGroup.get_children().filter(c => c.style_class === 'hc-thumbnail').length;")
+    results.check("a new capture replaces the thumbnail and leaves it out of the image",
+                  bool(thumb2) and thumb2["file"] == str(path2) and count == 1 and differs,
+                  f"count={count} shown={shown} differs={differs}")
+
+    # T3. Swipe right (wheel) closes it and keeps the file.
+    if thumb2:
+        move(shell, round(thumb2["x"] + thumb2["width"] / 2), round(thumb2["y"] + thumb2["height"] / 2))
+        scroll(shell, "RIGHT", 9)
+        gone = wait_until(lambda: thumbnail_state(shell) is None, timeout=3)
+        results.check("swiping right closes the thumbnail, the file stays", bool(gone) and path2.exists())
+
+    # T4. Swipe down deletes the file (to the trash) and restores the clipboard.
+    shell.js("imports.gi.St.Clipboard.get_default().set_text(imports.gi.St.ClipboardType.CLIPBOARD, 'hc-before'); return true;")
+    time.sleep(0.2)
+    path3, thumb3 = capture_fullscreen(shell, out)
+    if thumb3:
+        move(shell, round(thumb3["x"] + thumb3["width"] / 2), round(thumb3["y"] + thumb3["height"] / 2))
+        scroll(shell, "DOWN", 7)
+        # The full bin stays on screen for a moment before the card fades.
+        binned = wait_until(lambda: (lambda t: t if t and t["bin"] == "user-trash-full-symbolic"
+                                     and t["binVisible"] else None)(thumbnail_state(shell)), timeout=2, step=0.02)
+        if binned:
+            shell.screenshot(work / "thumbnail-bin.png")
+        results.check("swiping down drops the image into a bin that stays visible", bool(binned), json.dumps(binned))
+        deleted = wait_until(lambda: not path3.exists(), timeout=3)
+        wait_until(lambda: thumbnail_state(shell) is None, timeout=3)
+        clip = shell.js("""
+            return new Promise(resolve => imports.gi.St.Clipboard.get_default().get_text(
+                imports.gi.St.ClipboardType.CLIPBOARD, (c, text) => resolve(text)));""")
+        results.check("swiping down deletes the file and restores the previous clipboard",
+                      bool(deleted) and clip == "hc-before" and thumbnail_state(shell) is None,
+                      f"deleted={bool(deleted)} clipboard={clip!r}")
+    else:
+        results.check("swiping down deletes the file and restores the previous clipboard", False, "no thumbnail")
+
+    # T5. Right click opens its menu; Pin pins the capture and closes the thumbnail.
+    path4, thumb4 = capture_fullscreen(shell, out)
+    if thumb4:
+        move(shell, round(thumb4["x"] + thumb4["width"] / 2), round(thumb4["y"] + thumb4["height"] / 2))
+        button(shell, True, 3)
+        button(shell, False, 3)
+        labels = wait_until(lambda: shell.js(f"""
+            const m = {THUMB}?._menu?._menu;
+            return m?.isOpen ? m._getMenuItems().map(i => i.label?.text ?? '').filter(Boolean) : null;"""), timeout=3)
+        want = ["Open", "Copy image", "Pin", "Show in Files", "Delete", "Close"]
+        results.check("right click opens the thumbnail menu",
+                      bool(labels) and all(w in labels for w in want), json.dumps(labels))
+        shell.screenshot(work / "thumbnail-menu.png")
+        pinned = shell.js(f"""
+            const m = {THUMB}?._menu?._menu;
+            const item = m?._getMenuItems().find(i => i.label?.text === 'Pin');
+            if (!item) return false;
+            item.activate(imports.gi.Clutter.get_current_event());
+            return true;""")
+        has_pin = wait_until(lambda: shell.eval(f"{PINS}.count") == 1, timeout=3)
+        closed = wait_until(lambda: thumbnail_state(shell) is None, timeout=3)
+        modal = shell.eval("Main.modalCount")
+        results.check("menu Pin pins the capture and closes the thumbnail",
+                      bool(pinned) and bool(has_pin) and bool(closed) and modal == 0,
+                      f"pinned={pinned} pins={shell.eval(f'{PINS}.count')} closed={bool(closed)} modal={modal}")
+
+    # T6. With a timeout, it closes by itself, but never under the pointer or
+    #     with its menu open.
+    shell.js(f"{settings}.set_int('thumbnail-timeout', 1); return true;")
+    move(shell, 600, 400)
+    _, thumb5 = capture_fullscreen(shell, out)
+    gone = wait_until(lambda: thumbnail_state(shell) is None, timeout=4)
+    results.check("the thumbnail closes after its timeout", bool(thumb5) and bool(gone))
+
+    _, thumb6 = capture_fullscreen(shell, out)
+    if thumb6:
+        cx, cy = round(thumb6["x"] + thumb6["width"] / 2), round(thumb6["y"] + thumb6["height"] / 2)
+        move(shell, cx, cy)
+        time.sleep(2.5)
+        hovered_stays = thumbnail_state(shell) is not None
+        button(shell, True, 3)
+        button(shell, False, 3)
+        time.sleep(2.5)
+        menu_stays = (lambda t: bool(t) and t["menu"])(thumbnail_state(shell))
+        keys(shell, "Escape")
+        time.sleep(0.2)
+        move(shell, 600, 400)
+        gone = wait_until(lambda: thumbnail_state(shell) is None, timeout=4)
+        results.check("the thumbnail stays while hovered or while its menu is open, then times out",
+                      hovered_stays and menu_stays and bool(gone),
+                      f"hovered={hovered_stays} menu={menu_stays} gone after={bool(gone)}")
+    else:
+        results.check("the thumbnail stays while hovered or while its menu is open, then times out", False, "no thumbnail")
+    shell.js(f"{settings}.reset('thumbnail-timeout'); return true;")
+
+
+PIN_STATE = f"""
+    const pins = [...{PINS}._pins.keys()];
+    const p = pins[pins.length - 1];
+    if (!p) return null;
+    const ui = Main.layoutManager.uiGroup.get_children();
+    return {{count: pins.length, x: p.x, y: p.y, width: p.width, height: p.height, zoom: p.zoom,
+             visible: p.visible, aboveWindows: ui.indexOf(p) > ui.indexOf(global.window_group)}};"""
+
+
+def pin_checks(shell, results, work, out):
+    pin = shell.js(PIN_STATE)
+    if not pin:
+        results.check("pin from the thumbnail is on screen", False, "no pin")
+        return
+    # Fitted into 65% of the work area, keeping the aspect ratio, centred.
+    results.check("the pin is on screen, above windows, fitted and centred",
+                  pin["visible"] and pin["aboveWindows"] and pin["width"] <= MONITOR[0] * 0.65 + 1 and
+                  abs(pin["width"] / pin["height"] - MONITOR[0] / MONITOR[1]) < 0.02, json.dumps(pin))
+
+    # Drag moves it.
+    cx, cy = round(pin["x"] + pin["width"] / 2), round(pin["y"] + pin["height"] / 2)
+    move(shell, cx, cy)
+    button(shell, True)
+    for i in range(1, 6):
+        move(shell, cx + 20 * i, cy + 10 * i)
+    button(shell, False)
+    moved = shell.js(PIN_STATE)
+    results.check("dragging a pin moves it",
+                  moved and moved["x"] == pin["x"] + 100 and moved["y"] == pin["y"] + 50, json.dumps(moved))
+
+    # Scrolling zooms around the pointer.
+    px, py = cx + 100, cy + 50
+    scroll(shell, "UP", 2)
+    zoomed = shell.js(PIN_STATE)
+    want = round(moved["width"] * 1.15 ** 2)
+    # The point under the pointer stays put.
+    fx = (px - moved["x"]) / moved["width"]
+    stays = zoomed and abs(zoomed["x"] + fx * zoomed["width"] - px) <= 2
+    results.check("scrolling zooms a pin around the pointer",
+                  zoomed and abs(zoomed["width"] - want) <= 2 and stays, json.dumps(zoomed))
+
+    # Hidden while the overview is open.
+    shell.eval("Main.overview.show()")
+    wait_until(lambda: shell.eval("Main.overview.visible"))
+    hidden = wait_until(lambda: not shell.js(PIN_STATE)["visible"], timeout=3)
+    shell.eval("Main.overview.hide()")
+    wait_until(lambda: not shell.eval("Main.overview.visible"), timeout=5)
+    shown = wait_until(lambda: shell.js(PIN_STATE)["visible"], timeout=3)
+    results.check("pins hide in the overview and come back", bool(hidden) and bool(shown))
+
+    # Dragging the bottom-right corner resizes it: the top-left corner stays,
+    # the aspect ratio is kept.
+    before = shell.js(PIN_STATE)
+    sx, sy = before["x"] + before["width"] - 4, before["y"] + before["height"] - 4
+    move(shell, sx, sy)
+    time.sleep(0.2)
+    button(shell, True)
+    for i in range(1, 6):
+        move(shell, sx - 40 * i, sy - 10 * i)
+    button(shell, False)
+    resized = shell.js(PIN_STATE)
+    ratio = before["width"] / before["height"]
+    results.check("dragging a pin's corner resizes it, keeping the opposite corner and the aspect ratio",
+                  resized and resized["x"] == before["x"] and resized["y"] == before["y"] and
+                  abs(resized["width"] - (before["width"] - 200)) <= 2 and
+                  abs(resized["width"] / resized["height"] - ratio) < 0.02, f"{json.dumps(before)} -> {json.dumps(resized)}")
+
+    # The top-left corner too: now the bottom-right corner stays.
+    before = resized
+    sx, sy = before["x"] + 4, before["y"] + 4
+    move(shell, sx, sy)
+    time.sleep(0.2)
+    button(shell, True)
+    for i in range(1, 6):
+        move(shell, sx - 20 * i, sy - 5 * i)
+    button(shell, False)
+    resized = shell.js(PIN_STATE)
+    results.check("the top-left corner resizes from the other side",
+                  resized and resized["x"] + resized["width"] == before["x"] + before["width"] and
+                  resized["y"] + resized["height"] == before["y"] + before["height"] and
+                  abs(resized["width"] - (before["width"] + 100)) <= 2, f"{json.dumps(before)} -> {json.dumps(resized)}")
+
+    # The close button closes it.
+    close = shell.js(f"""
+        const p = [...{PINS}._pins.keys()].pop();
+        const c = p._close;
+        return [Math.round(p.x + c.x + c.width / 2), Math.round(p.y + c.y + c.height / 2)];""")
+    move(shell, close[0] - 30, close[1] + 30)
+    move(shell, close[0], close[1])
+    time.sleep(0.3)  # it fades in on hover
+    shell.screenshot(work / "pin-hover.png")
+    button(shell, True)
+    button(shell, False)
+    closed = wait_until(lambda: shell.eval(f"{PINS}.count") == 0, timeout=2)
+    results.check("the close button closes a pin", bool(closed))
+
+    # Middle click closes one too.
+    shell.js(f"""
+        const file = imports.gi.Gio.File.new_for_path({json.dumps(str(sorted(out.glob("*.png"))[0]))});
+        {PINS}.pin({{file}}, {{rect: {{x: 300, y: 300, width: 400, height: 225}}}});
+        return true;""")
+    wait_until(lambda: shell.eval(f"{PINS}.count") == 1, timeout=3)
+    move(shell, 500, 400)
+    button(shell, True, 2)
+    button(shell, False, 2)
+    closed = wait_until(lambda: shell.eval(f"{PINS}.count") == 0, timeout=2)
+    results.check("middle click closes a pin", bool(closed))
+
+
+def background_checks(shell, results, work, out, frame):
+    """Window captures: the rounded top corners of the CSD test window get a fill."""
+    if not frame:
+        return
+    settings = f"{EXT}.stateObj._settings"
+    fx, fy, fw, fh = frame["frame"]
+    scale = frame["scale"]
+    reference = work / "background-desktop.png"
+    shell.screenshot(reference)
+    desktop = load_pixels(reference)
+
+    def capture(mode):
+        shell.js(f"{settings}.set_string('window-background', '{mode}'); return true;")
+        shell.eval(f"{CTRL}.openOverlay('window')")
+        wait_until(lambda: shell.eval(f"{CTRL}.overlayOpen"))
+        before = set(out.glob("*.png"))
+        move(shell, fx + fw // 2, fy + fh // 2)
+        button(shell, True)
+        button(shell, False)
+        files = wait_until(lambda: new_files(out, before), timeout=8)
+        return files[0] if files else None
+
+    def corner(path):
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+        data = pixbuf.get_pixels()
+        n = pixbuf.get_n_channels()
+        rgba = tuple(data[0:n]) + ((255,) if n == 3 else ())
+        return (pixbuf.get_width(), pixbuf.get_height()), rgba
+
+    found = {}
+    for mode in ("transparent", "black", "white", "real"):
+        path = capture(mode)
+        found[mode] = corner(path) if path else None
+        time.sleep(0.2)
+    shell.js(f"{settings}.reset('window-background'); return true;")
+    want_size = (round(fw * scale), round(fh * scale))
+    sizes_ok = all(v and v[0] == want_size for v in found.values())
+    desktop_corner = pixel(desktop, fx, fy) + (255,)
+    detail = json.dumps({k: v[1] if v else None for k, v in found.items()}) + f" desktop={desktop_corner}"
+    results.check("window captures keep their size with every background", sizes_ok, detail)
+    # The corner pixel carries a faint edge of the window's outline (alpha ~14).
+    results.check("transparent background leaves the rounded corner clear",
+                  bool(found["transparent"]) and found["transparent"][1][3] < 40, detail)
+    results.check("black and white backgrounds fill the corner",
+                  bool(found["black"]) and found["black"][1] == (0, 0, 0, 255) and
+                  bool(found["white"]) and found["white"][1][3] == 255 and min(found["white"][1][:3]) >= 225, detail)
+    results.check("real background shows the screen behind the corner",
+                  bool(found["real"]) and found["real"][1][3] == 255 and
+                  max(abs(a - b) for a, b in zip(found["real"][1][:3], desktop_corner[:3])) <= 3, detail)
 
 
 EDITOR_STATE = f"""
@@ -705,6 +1039,32 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
         return Main.messageTray.getSources().filter(s => s.title === 'HyprCapture')
             .flatMap(s => s.notifications.map(n => n.title));""")
     results.check("helper notification shown by the extension", bool(notified), json.dumps(notified))
+
+    # E2b. P in the editor pins the image where it was, then saves it; the
+    #      result thumbnail shows the saved file.
+    shell.js(f"{THUMB}?.destroy(); {EXT}.stateObj._settings.set_int('thumbnail-timeout', 0); return true;")
+    before = set(out.glob("*.png"))
+    keys(shell, "Super_L", "Shift_L", "s")
+    wait_until(lambda: shell.eval(f"{CTRL}.overlayOpen"))
+    time.sleep(0.3)
+    drag(shell, x0, y0, x1, y1)
+    state = wait_editor_shown(shell)
+    if state:
+        time.sleep(0.3)
+        keys(shell, "p")
+        gone = wait_helpers_gone(shell, state["pids"])
+        pin = wait_until(lambda: shell.js(PIN_STATE), timeout=5)
+        files = wait_until(lambda: new_files(out, before), timeout=5)
+        thumb = wait_until(lambda: thumbnail_state(shell), timeout=5)
+        results.check("P in the editor pins the image in place and saves it",
+                      bool(gone) and bool(pin) and [pin["x"], pin["y"], pin["width"], pin["height"]] ==
+                      [x0, y0, x1 - x0, y1 - y0] and bool(files),
+                      f"gone={bool(gone)} pin={json.dumps(pin)} saved={bool(files)}")
+        results.check("the editor's result shows in the thumbnail",
+                      bool(thumb) and bool(files) and thumb["file"] == str(files[0]), json.dumps(thumb))
+        shell.js(f"{PINS}.unpinAll(); {THUMB}?.destroy(); {EXT}.stateObj._settings.reset('thumbnail-timeout'); return true;")
+    else:
+        results.check("P in the editor pins the image in place and saves it", False, "editor did not open")
 
     # E3. Window click opens the editor; Esc closes it without saving.
     if frame:

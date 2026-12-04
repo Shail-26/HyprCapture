@@ -22,6 +22,7 @@
 #include <QColorSpace>
 
 #include "ui/clipboard_utils.hpp"
+#include "ui/gnome_bridge.hpp"
 #include "ui/color_mix.hpp"
 #include "ui/overlay_paint.hpp"
 #include "ui/remembered_settings.hpp"
@@ -5538,6 +5539,26 @@ void CaptureOverlay::pinInPlaceImage() {
         updateStatus();
         return;
     }
+    if (hyprcapture::ui::gnome::bridgeEnabled()) {
+        // GNOME: the shell draws pins (a Wayland client window can't stay on
+        // top). It takes the file and deletes it; then save as Confirm does.
+        const QRect rect = localToDesktopLogicalRect(m_editor->canvasGeometry().translated(m_editor->pos()));
+        if (!hyprcapture::ui::gnome::sendBridgeEvent(QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("pin")},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("x"), rect.x()},
+                {QStringLiteral("y"), rect.y()},
+                {QStringLiteral("width"), rect.width()},
+                {QStringLiteral("height"), rect.height()},
+            })) {
+            QFile::remove(path);
+            m_recordError = tr("Could not open the pinned image");
+            updateStatus();
+            return;
+        }
+        exportInPlaceImage();
+        return;
+    }
     const auto socketPath = hyprcapture::ui::runtimeFile("pin-ready", ".socket");
     auto* server = new QLocalServer(this);
     server->setSocketOptions(QLocalServer::UserAccessOption);
@@ -5877,6 +5898,14 @@ void CaptureOverlay::saveImage(const QImage& image,
                     hyprcapture::ui::showScreenshotNotification(defaults, mode, filenameMetadata, path);
                 if (extraScreenFailed)
                     hyprcapture::ui::showNotification(defaults.notificationBackend, tr("HyprCapture"), tr("Could not save one or more monitor images."));
+                if (hyprcapture::ui::gnome::bridgeEnabled()) {
+                    // GNOME: the extension shows the thumbnail. An empty path
+                    // means nothing was saved (the image went to the clipboard).
+                    hyprcapture::ui::gnome::sendBridgeEvent(QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("result")},
+                        {QStringLiteral("path"), defaults.save ? result->savedPath : QString{}},
+                    });
+                }
                 if (result->showThumbnail && !thumbnailStarted)
                     self->showThumbnail(defaults.screenshotFormat == "heic" ? saveThumbnailPreview(image, self->m_defaults) : result->savedPath,
                                         result->savedPath, result->restoreClipboardPath, hdrImage, image);
