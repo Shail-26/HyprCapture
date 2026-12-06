@@ -380,7 +380,7 @@ let notificationSource = null;
 function getNotificationSource() {
     if (!notificationSource) {
         notificationSource = new MessageTray.Source({
-            title: 'HyprCapture',
+            title: 'Frostshot',
             iconName: 'applets-screenshooter-symbolic',
         });
         notificationSource.connect('destroy', () => {

@@ -1,8 +1,9 @@
 {
-  "uuid": "hyprcapture-gnome@local",
-  "name": "HyprCapture for GNOME",
-  "description": "Region, window and full-screen screenshots with a frozen-screen overlay. GNOME port of HyprCapture.",
-  "shell-version": ["51"],
-  "settings-schema": "org.gnome.shell.extensions.hyprcapture-gnome",
+  "uuid": "frostshot@shail-26.github.io",
+  "name": "Frostshot",
+  "description": "Screenshots from a frozen screen: region, window or full screen, with a magnifier, adjustable selection, a result thumbnail and pinned images. Optional annotation editor (hyprcapture-ui). A GNOME port of HyprCapture.",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.frostshot",
+  "url": "https://github.com/Shail-26/HyprCapture",
   "version-name": "0.1.0"
 }

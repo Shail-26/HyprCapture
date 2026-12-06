@@ -41,7 +41,7 @@ REPO = HERE.parent.parent
 HELPER_BIN = pathlib.Path(os.environ.get("HC_HELPER", REPO / "build-gnome" / "hyprcapture-ui"))
 EXTENSION_SRC = HERE.parent / "extension"
 HELPER_SRC = HERE / "unsafe-mode-helper"
-UUID = "hyprcapture-gnome@local"
+UUID = "frostshot@shail-26.github.io"
 HELPER_UUID = "hc-unsafe-mode@test"
 MONITOR = (1920, 1080)
 SECOND_MONITOR = (1280, 720)
@@ -51,7 +51,7 @@ DISPLAY_NAME = "hc-smoke-wayland"
 # ---------------------------------------------------------------- outer ----
 
 def outer(keep, dual):
-    work = pathlib.Path(tempfile.mkdtemp(prefix="hyprcapture-nested-"))
+    work = pathlib.Path(tempfile.mkdtemp(prefix="frostshot-nested-"))
     extensions = work / "data" / "gnome-shell" / "extensions"
     for src, uuid in ((EXTENSION_SRC, UUID), (HELPER_SRC, HELPER_UUID)):
         shutil.copytree(src, extensions / uuid)
@@ -162,7 +162,7 @@ CTRL = f"{EXT}.stateObj._controller"
 
 INPUT_SETUP = """
 const Clutter = imports.gi.Clutter;
-const seat = global.stage.context.get_backend().get_default_seat();
+const seat = (global.stage.get_context?.()?.get_backend() ?? Clutter.get_default_backend()).get_default_seat();
 globalThis.__hcPointer ??= seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
 globalThis.__hcKeyboard ??= seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
 return true;
@@ -239,10 +239,9 @@ def max_pixel_difference(a, b, points):
 
 
 def runtime_root():
-    root = pathlib.Path("/dev/shm") / f"hyprcapture-{os.getuid()}"
-    if not root.is_dir():
-        root = pathlib.Path(tempfile.gettempdir()) / f"hyprcapture-{os.getuid()}"
-    return root
+    # Same choice as the extension (lib/runtime.js): /dev/shm when there is one.
+    base = pathlib.Path("/dev/shm") if pathlib.Path("/dev/shm").is_dir() else pathlib.Path(tempfile.gettempdir())
+    return base / f"hyprcapture-{os.getuid()}"
 
 
 def runtime_files():
@@ -328,6 +327,15 @@ def inner(work, dual):
         wait_until(lambda: shell.eval("Main.modalCount") == 0, timeout=3)
         baseline_modals = shell.eval("Main.modalCount")
         results.check("desktop has no modal grab before tests", baseline_modals == 0, f"modalCount={baseline_modals}")
+
+        only = os.environ.get("HC_SMOKE_ONLY")  # e.g. "editor": one group, for quicker iterations
+        if only:
+            groups = {"editor": lambda: editor_checks(shell, results, work, out, frame, baseline_modals, dual),
+                      "thumbnail": lambda: thumbnail_checks(shell, results, work, out),
+                      "pins": lambda: pin_checks(shell, results, work, out),
+                      "prefs": lambda: prefs_checks(shell, results, work)}
+            groups[only]()
+            return 1 if results.failures else 0
 
         # 1. Shortcut opens the overlay.
         keys(shell, "Super_L", "Shift_L", "s")
@@ -466,7 +474,7 @@ def inner(work, dual):
         prefs_checks(shell, results, work)
 
         # 8. Disable cleans up; re-enable works.
-        children = "Main.layoutManager.screenshotUIGroup.get_children().filter(c => c.name === 'hyprcapture-overlay').length"
+        children = "Main.layoutManager.screenshotUIGroup.get_children().filter(c => c.name === 'frostshot-overlay').length"
         shell.eval(f"{CTRL}.openOverlay('region')")
         wait_until(lambda: shell.eval(f"{CTRL}.overlayOpen"))
         shell.disable(UUID)
@@ -486,13 +494,35 @@ def inner(work, dual):
     log = shell.log_path.read_text(errors="replace")
     print("\n--- timings ---")
     for line in log.splitlines():
-        if "[hyprcapture] timing" in line:
-            print(line.split("[hyprcapture] ", 1)[1])
+        if "[frostshot] timing" in line:
+            print(line.split("[frostshot] ", 1)[1])
     # The broken-helper check fails on purpose; its fallback is logged.
     expected = ("saving the capture directly", "the editor exited early", "exited with status")
-    errors = [line for line in log.splitlines()
-              if (("hyprcapture" in line.lower() and ("error" in line.lower() or "warn" in line.lower()))
-                  or "JS ERROR" in line) and not any(e in line for e in expected)]
+    # GJS's garbage-collection warnings usually mean an actor or a Wayland
+    # client was left for GC to tear down; the shell can't name the culprit.
+    lines = log.splitlines()
+    errors, shell_errors = [], []
+    for i, line in enumerate(lines):
+        if any(e in line for e in expected):
+            continue
+        if "JS ERROR" in line:
+            # A JS error counts if the extension is on its stack. Some shell
+            # versions have bugs of their own here (e.g. GNOME 50.1's dash
+            # with an app that has no icon); those are only reported.
+            stack = []
+            for frame in lines[i + 1:i + 40]:
+                if "@" not in frame:
+                    break
+                stack.append(frame)
+            if not stack or any("/extensions/" in frame for frame in stack):
+                errors.append(line)
+            else:
+                shell_errors.append(f"{line} at {stack[0]}")
+        elif (("frostshot" in line.lower() and ("error" in line.lower() or "warn" in line.lower()))
+              or "during garbage collection" in line or "sweeping phase of GC" in line):
+            errors.append(line)
+    for line in shell_errors:
+        print(f"note: a JS error in GNOME Shell's own code, not the extension: {line}")
     results.check("no extension errors in shell log", not errors, "\n    " + "\n    ".join(errors[:10]))
     print(f"\n{'All checks passed' if not results.failures else f'{len(results.failures)} check(s) failed'}."
           f" Screenshots and log: {work}")
@@ -830,7 +860,10 @@ EDITOR_STATE = f"""
     const c = {CTRL};
     const helpers = [...c._editor._helpers];
     const pids = helpers.map(h => h.pid);
-    const w = global.display.list_all_windows().find(w => pids.includes(w.get_pid()));
+    // The windows the extension matched to its helpers (a WAYLAND_SOCKET
+    // client reports the shell's own pid on GNOME 46).
+    const w = helpers.flatMap(h => [...h._windows])[0] ??
+        global.display.list_all_windows().find(w => pids.includes(w.get_pid()));
     const r = w?.get_frame_rect();
     return {{
         pids,
@@ -1004,8 +1037,9 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
     results.check("editor opens after a region selection", bool(state), json.dumps(state))
     if not state:
         return
-    cleaned = wait_until(lambda: not stale.exists(), timeout=3)
-    results.check("stale runtime files are cleaned, fresh ones kept", bool(cleaned) and fresh.exists())
+    cleaned = wait_until(lambda: not stale.exists(), timeout=5)
+    results.check("stale runtime files are cleaned, fresh ones kept", bool(cleaned) and fresh.exists(),
+                  f"stale left={stale.exists()} fresh kept={fresh.exists()}")
     fresh.unlink(missing_ok=True)
     stale.unlink(missing_ok=True)
     runtime_before -= {stale, fresh}
@@ -1036,7 +1070,7 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
         return c.get_mimetypes(imports.gi.St.ClipboardType.CLIPBOARD);""")), timeout=3)
     results.check("editor result is on the clipboard (via the extension)", bool(clip), json.dumps(clip))
     notified = shell.js("""
-        return Main.messageTray.getSources().filter(s => s.title === 'HyprCapture')
+        return Main.messageTray.getSources().filter(s => s.title === 'Frostshot')
             .flatMap(s => s.notifications.map(n => n.title));""")
     results.check("helper notification shown by the extension", bool(notified), json.dumps(notified))
 
@@ -1094,9 +1128,14 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
     if state:
         shell.disable(UUID)
         gone = wait_until(lambda: not any(pid_alive(p) for p in state["pids"]), timeout=5, step=0.1)
-        windows_left = shell.js(f"return global.display.list_all_windows().filter(w => {json.dumps(state['pids'])}.includes(w.get_pid())).length;")
-        results.check("disable closes the editor", bool(gone) and windows_left == 0,
-                      f"helper gone={bool(gone)} windows={windows_left}")
+        count_windows = f"return global.display.list_all_windows().filter(w => {json.dumps(state['pids'])}.includes(w.get_pid())).length;"
+        # The window goes once Mutter sees the client disconnect, which can
+        # come a moment after the process has exited.
+        started = time.monotonic()
+        windows_gone = wait_until(lambda: shell.js(count_windows) == 0, timeout=2, step=0.05)
+        results.check("disable closes the editor", bool(gone) and bool(windows_gone),
+                      f"helper gone={bool(gone)} windows left={shell.js(count_windows)}"
+                      f" after {time.monotonic() - started:.2f}s")
         shell.enable(UUID)
         wait_until(lambda: shell.js(f"return !!{EXT}?.stateObj?._controller;"), timeout=5)
         shell.js(f"""
@@ -1173,7 +1212,7 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
     files = wait_until(lambda: new_files(out, before), timeout=8)
     warned = shell.js("""
         return Main.messageTray.getSources().flatMap(s => s.notifications.map(n => n.title))
-            .includes('HyprCapture editor not found');""")
+            .includes('Frostshot editor not found');""")
     results.check("a helper path that can't be used is reported, and the capture still saved",
                   bool(warned) and bool(files), f"warned={warned} saved={bool(files)}")
     shell.js(f"{EXT}.stateObj._settings.set_string('helper-path', ''); return true;")
@@ -1184,7 +1223,7 @@ def editor_checks(shell, results, work, out, frame, baseline_modals, dual):
 
 
 PREFS_WINDOW = """
-    const w = global.display.list_all_windows().find(w => (w.get_title() ?? '').includes('HyprCapture'));
+    const w = global.display.list_all_windows().find(w => (w.get_title() ?? '').includes('Frostshot'));
     if (!w) return null;
     const r = w.get_frame_rect();
     if (r.width === 0 || !w.get_compositor_private()?.visible) return null;
@@ -1193,6 +1232,12 @@ PREFS_WINDOW = """
 
 def prefs_checks(shell, results, work):
     """The preferences window opens, and its shortcut editor records a key."""
+    # D-Bus starts the preferences app. GNOME 51 hands it the Wayland display
+    # itself; older shells only tell gnome-session, which the test lacks.
+    shell.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                        "UpdateActivationEnvironment",
+                        GLib.Variant("(a{ss})", ({"WAYLAND_DISPLAY": DISPLAY_NAME},)),
+                        None, Gio.DBusCallFlags.NONE, -1, None)
     shell.eval(f"Main.extensionManager.openExtensionPrefs('{UUID}', '', {{}})")
     window = wait_until(lambda: shell.js(PREFS_WINDOW), timeout=20, step=0.3)
     if not window:

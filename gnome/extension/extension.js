@@ -1,4 +1,4 @@
-// HyprCapture for GNOME: the GNOME Shell side of the port.
+// Frostshot: HyprCapture ported to GNOME Shell.
 //
 // Shortcuts, frozen-screen overlay, region / window / screen capture and
 // file + clipboard + notification output live here (Phase 1). After a
@@ -18,7 +18,7 @@ import {PrintKeyTakeover} from './lib/printKey.js';
 
 const KEYBINDING_MODES = Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW;
 
-export default class HyprCaptureExtension extends Extension {
+export default class FrostshotExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._controller = new CaptureController(this._settings);

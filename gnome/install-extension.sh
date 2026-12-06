@@ -6,10 +6,10 @@
 #   gnome/install-extension.sh --remove   uninstall
 #
 # On Wayland GNOME Shell only discovers a newly installed extension after you
-# log out and back in. After that: gnome-extensions enable hyprcapture-gnome@local
+# log out and back in. After that: gnome-extensions enable frostshot@shail-26.github.io
 set -euo pipefail
 
-UUID="hyprcapture-gnome@local"
+UUID="frostshot@shail-26.github.io"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/extension" && pwd)"
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 MODE="${1:-copy}"

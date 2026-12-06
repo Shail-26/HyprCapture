@@ -1,8 +1,23 @@
-# HyprCapture for GNOME
+# Frostshot
 
-GNOME port of HyprCapture, in progress. See [`../PLAN.md`](../PLAN.md) for the full plan and status.
+Frostshot is HyprCapture ported to GNOME, in progress. It runs on **GNOME Shell 46 to 51** (Ubuntu 24.04 LTS and later, Fedora 41 and later). See [`../PLAN.md`](../PLAN.md) for the full plan and status.
 
 On Hyprland, HyprCapture is a compositor plugin plus a Qt helper. GNOME's compositor doesn't load C++ plugins, so here the plugin's job goes to a **GNOME Shell extension** (`extension/`). The Qt helper is reused, built with `-DHYPRCAPTURE_BACKEND=gnome`.
+
+## Supported GNOME versions
+
+The full smoke test (66 checks, two monitors) passes on each of these:
+
+| GNOME Shell | Tested on |
+|---|---|
+| 46 | Ubuntu 24.04 LTS (46.0) |
+| 47 | Fedora 41 (47.10) |
+| 48 | Fedora 42 (48.8) |
+| 49 | Ubuntu 25.10 (49.0) |
+| 50 | Ubuntu 26.04 LTS (50.1) |
+| 51 | Arch Linux (51.1) |
+
+The APIs that changed across these versions are handled in `extension/lib/compat.js`, by feature detection.
 
 ## What works now (Phases 1–3)
 
@@ -47,7 +62,7 @@ gnome/install-extension.sh --link   # or symlink, while developing
 On Wayland, log out and back in once so GNOME Shell finds it, then:
 
 ```sh
-gnome-extensions enable hyprcapture-gnome@local
+gnome-extensions enable frostshot@shail-26.github.io
 ```
 
 Remove it with `gnome/install-extension.sh --remove`.
@@ -59,7 +74,7 @@ Remove it with `gnome/install-extension.sh --remove`.
 Logs and capture timings:
 
 ```sh
-journalctl --user -f -o cat /usr/bin/gnome-shell | grep hyprcapture
+journalctl --user -f -o cat /usr/bin/gnome-shell | grep frostshot
 ```
 
 ## Use the annotation editor
@@ -70,8 +85,8 @@ After you select something, the extension can open HyprCapture's Qt editor in pl
 2. Tell the extension where it is, either in the preferences (**Editor → Helper program**) or with:
 
    ```sh
-   gsettings --schemadir ~/.local/share/gnome-shell/extensions/hyprcapture-gnome@local/schemas \
-     set org.gnome.shell.extensions.hyprcapture-gnome helper-path "$PWD/build-gnome/hyprcapture-ui"
+   gsettings --schemadir ~/.local/share/gnome-shell/extensions/frostshot@shail-26.github.io/schemas \
+     set org.gnome.shell.extensions.frostshot helper-path "$PWD/build-gnome/hyprcapture-ui"
    ```
 
    Leave it empty to use `hyprcapture-ui` from `PATH`. **Editor → Open the editor after selecting** turns the editor off.
@@ -93,6 +108,16 @@ If `build-gnome/hyprcapture-ui` exists (or `HC_HELPER=/path/to/hyprcapture-ui`),
 - disabling the extension, `kill -9` of the helper and a broken helper all leave the shell clean.
 
 The helper writes a few files to `/dev/shm/hyprcapture-<uid>` while it runs; the test checks none are left behind.
+
+### On other GNOME versions
+
+```sh
+gnome/tests/compat/setup.sh 46        # once per version: 46, 47, 48, 49 or 50
+gnome/tests/compat/run.sh 46 --dual   # the same smoke test on that GNOME Shell
+HC_SMOKE_ONLY=editor gnome/tests/compat/run.sh 46   # one group: editor, thumbnail, pins or prefs
+```
+
+`setup.sh` downloads the Ubuntu or Fedora release that ships that GNOME Shell and installs gnome-shell into `~/.cache/frostshot-compat/gnomeN` (about 1.5 GB each). `run.sh` runs the test there in a chroot inside a user namespace. It needs no root, only `unshare` and subordinate IDs in `/etc/subuid` (most distributions set these up for every user). The editor checks use the helper from `build-gnome/` with your system's libraries, so they test the extension on each shell, not the helper on each distribution.
 
 `gnome/tests/unsafe-mode-helper/` is a test-only extension that lets the harness call `org.gnome.Shell.Eval`. **Never install it in a real session.**
 
@@ -127,11 +152,13 @@ extension/
   lib/printKey.js     optional Print-key takeover
   lib/accelerator.js  key press -> shortcut, for the shortcut editor
   lib/log.js          logging and timings
+  lib/compat.js       the APIs that differ between GNOME 46 and 51
   schemas/            GSettings
 tests/
   nested_smoke.py     end-to-end test in a headless shell
   accelerator_test.js unit test for the shortcut editor (gjs -m gnome/tests/accelerator_test.js)
   test_window.py      GTK4 window used by the test
   unsafe-mode-helper/ test-only, enables Eval in the throwaway shell
+  compat/             the smoke test on GNOME 46-50, without root
 install-extension.sh
 ```

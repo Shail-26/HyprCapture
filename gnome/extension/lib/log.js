@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 
-const PREFIX = '[hyprcapture]';
+const PREFIX = '[frostshot]';
 
 /** @returns {number} monotonic time in milliseconds */
 export function nowMs() {

@@ -23,13 +23,17 @@ function ensurePrivateDirectory(path) {
     try {
         dir.make_directory(null);
     } catch (e) {
-        if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+        if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS)) {
+            console.warn(`[frostshot] runtime folder ${path}: ${e.message}`);
             return false;
+        }
     }
     const info = dir.query_info(ATTRIBUTES, Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
     if (info.get_file_type() !== Gio.FileType.DIRECTORY ||
-        info.get_attribute_uint32('unix::uid') !== uid())
+        info.get_attribute_uint32('unix::uid') !== uid()) {
+        console.warn(`[frostshot] runtime folder ${path}: not a directory owned by uid ${uid()}`);
         return false;
+    }
     if ((info.get_attribute_uint32('unix::mode') & 0o777) !== 0o700) {
         dir.set_attribute_uint32('unix::mode', 0o40700,
             Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, null);
@@ -48,7 +52,7 @@ export function runtimeDirectory() {
             if (ensurePrivateDirectory(path))
                 return path;
         } catch (e) {
-            console.warn(`[hyprcapture] runtime folder ${path}: ${e.message}`);
+            console.warn(`[frostshot] runtime folder ${path}: ${e.message}`);
         }
     }
     return null;
@@ -118,7 +122,7 @@ export function removeStaleFiles(dir) {
                 }
                 enumerator.close_async(GLib.PRIORITY_LOW, null, null);
             } catch (e) {
-                console.warn(`[hyprcapture] cleaning ${dir}: ${e.message}`);
+                console.warn(`[frostshot] cleaning ${dir}: ${e.message}`);
             }
         });
 }

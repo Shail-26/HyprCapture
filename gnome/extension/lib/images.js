@@ -7,6 +7,8 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 
+import {setImageBytes} from './compat.js';
+
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 
 /**
@@ -50,10 +52,9 @@ export function decodePng(source, fit = null) {
 
 /** @returns {St.ImageContent} sized like the pixbuf */
 export function contentFromPixbuf(pixbuf) {
-    const context = global.stage.context.get_backend().get_cogl_context();
     const content = St.ImageContent.new_with_preferred_size(pixbuf.width, pixbuf.height);
-    content.set_bytes(
-        context,
+    setImageBytes(
+        content,
         pixbuf.read_pixel_bytes(),
         pixbuf.get_has_alpha() ? Cogl.PixelFormat.RGBA_8888 : Cogl.PixelFormat.RGB_888,
         pixbuf.width,

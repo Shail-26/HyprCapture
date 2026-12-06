@@ -10,9 +10,10 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import {hideFromWindowList, spawnWaylandClient} from './compat.js';
 
 Gio._promisify(Gio.Subprocess.prototype, 'wait_async');
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async');
@@ -72,12 +73,11 @@ export class HelperProcess {
         global.display.connectObject('window-created',
             (display, window) => this._onWindowCreated(window), this);
         try {
-            this._client = Meta.WaylandClient.new_subprocess(global.context, launcher, argv);
+            ({client: this._client, process: this._process} = spawnWaylandClient(launcher, argv));
         } catch (e) {
             global.display.disconnectObject(this);
             throw e;
         }
-        this._process = this._client.get_subprocess();
         this.pid = Number(this._process.get_identifier());
         this._stdin = this._process.get_stdin_pipe();
 
@@ -131,8 +131,13 @@ export class HelperProcess {
         // The helper's window replaces the frozen overlay pixel for pixel:
         // a map animation would show up as a flicker.
         Main.wm.skipNextEffect(actor);
-        window.make_above();
-        window.hide_from_window_list();
+        // GNOME 46 announces the window before stacking it, and raising it
+        // then fails; raise it once it is shown.
+        if (window.is_hidden())
+            window.connectObject('shown', () => window.make_above(), this);
+        else
+            window.make_above();
+        hideFromWindowList(this._client, window);
         if (this._monitorIndex >= 0 && window.get_monitor() !== this._monitorIndex)
             window.move_to_monitor(this._monitorIndex);
 
@@ -163,7 +168,7 @@ export class HelperProcess {
             }
         } catch (e) {
             if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                console.warn(`[hyprcapture] helper events: ${e.message}`);
+                console.warn(`[frostshot] helper events: ${e.message}`);
         } finally {
             stream.close_async(GLib.PRIORITY_DEFAULT, null, null);
         }

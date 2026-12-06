@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist>
-  <schema id="org.gnome.shell.extensions.hyprcapture-gnome"
-          path="/org/gnome/shell/extensions/hyprcapture-gnome/">
+  <schema id="org.gnome.shell.extensions.frostshot"
+          path="/org/gnome/shell/extensions/frostshot/">
 
     <!-- Shortcuts -->
     <key name="open-overlay" type="as">
@@ -141,7 +141,7 @@
     <key name="log-timings" type="b">
       <default>true</default>
       <summary>Log capture timings to the journal</summary>
-      <description>Phase 0 measurements. Read with: journalctl --user -f -o cat /usr/bin/gnome-shell | grep hyprcapture</description>
+      <description>Phase 0 measurements. Read with: journalctl --user -f -o cat /usr/bin/gnome-shell | grep frostshot</description>
     </key>
   </schema>
 </schemalist>

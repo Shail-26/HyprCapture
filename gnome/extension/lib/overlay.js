@@ -22,6 +22,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
+import {defaultSeat, resetCursor, setCursor, verticalBox} from './compat.js';
 import {monitorAt, windowsAt} from './snapshot.js';
 
 export const Mode = Object.freeze({
@@ -85,12 +86,12 @@ const HANDLES = [
 
 function edgeCursor({left, top, right, bottom}) {
     if ((left && top) || (right && bottom))
-        return Clutter.CursorType.NWSE_RESIZE;
+        return 'NWSE_RESIZE';
     if ((right && top) || (left && bottom))
-        return Clutter.CursorType.NESW_RESIZE;
+        return 'NESW_RESIZE';
     if (left || right)
-        return Clutter.CursorType.EW_RESIZE;
-    return Clutter.CursorType.NS_RESIZE;
+        return 'EW_RESIZE';
+    return 'NS_RESIZE';
 }
 
 function normalizedRect(x0, y0, x1, y1) {
@@ -142,7 +143,7 @@ class CaptureOverlay extends St.Widget {
      */
     constructor(snapshot, {mode, adjustSelection = true, showMagnifier = true, onSelect, onCancel}) {
         super({
-            name: 'hyprcapture-overlay',
+            name: 'frostshot-overlay',
             reactive: true,
             can_focus: true,
             x: 0,
@@ -203,6 +204,7 @@ class CaptureOverlay extends St.Widget {
 
         this._buildMagnifier();
         this._buildToolbar();
+        this.connect('destroy', () => resetCursor(this));
 
         const [x, y] = global.get_pointer();
         this._pointer = {x, y};
@@ -221,11 +223,10 @@ class CaptureOverlay extends St.Widget {
 
     _buildMagnifier() {
         const {stageWidth: W, stageHeight: H} = this._snapshot;
-        this._magnifier = new St.BoxLayout({
+        this._magnifier = new St.BoxLayout(verticalBox({
             style_class: 'hc-magnifier',
-            orientation: Clutter.Orientation.VERTICAL,
             visible: false,
-        });
+        }));
         const loupe = new St.Widget({
             style_class: 'hc-magnifier-loupe',
             width: MAGNIFIER_SIZE,
@@ -544,23 +545,24 @@ class CaptureOverlay extends St.Widget {
     }
 
     _updateCursor() {
-        let cursor = Clutter.CursorType.DEFAULT;
+        let cursor = 'DEFAULT';
         if (this._dragging && this._press?.kind === 'resize') {
             cursor = edgeCursor(this._press.edges);
         } else if (this._dragging && this._press?.kind === 'move') {
-            cursor = Clutter.CursorType.MOVE;
+            cursor = 'MOVE';
         } else if (this._pointer && !this._pointerOnToolbar()) {
             const hit = this._hitTest(this._pointer.x, this._pointer.y);
             if (hit === 'move')
-                cursor = Clutter.CursorType.MOVE;
+                cursor = 'MOVE';
             else if (hit)
                 cursor = edgeCursor(hit);
             else if (this._mode === Mode.REGION || this._mode === Mode.FUSION)
-                cursor = Clutter.CursorType.CROSSHAIR;
+                cursor = 'CROSSHAIR';
         }
         if (cursor !== this._cursor) {
             this._cursor = cursor;
-            this.set_cursor_type(cursor);
+            // The overlay covers the stage and holds the grab.
+            setCursor(this, cursor, true);
         }
     }
 
@@ -800,6 +802,6 @@ class CaptureOverlay extends St.Widget {
         const {stageWidth: W, stageHeight: H} = this._snapshot;
         const x = Math.max(0, Math.min(Math.floor(p.x) + dx * step, W - 1));
         const y = Math.max(0, Math.min(Math.floor(p.y) + dy * step, H - 1));
-        global.stage.context.get_backend().get_default_seat().warp_pointer(x, y);
+        defaultSeat().warp_pointer(x, y);
     }
 });

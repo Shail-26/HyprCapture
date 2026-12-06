@@ -18,6 +18,7 @@ import {ContextMenu} from './contextMenu.js';
 import {contentFromPixbuf, decodePng, sourceBytes} from './images.js';
 import {saveBytes, showNotification} from './output.js';
 import {error as logError} from './log.js';
+import {resetCursor, setCursor} from './compat.js';
 
 const MAX_ZOOM = 8;
 const MIN_SIDE = 48; // logical px: the smallest a pin can be zoomed down to
@@ -104,7 +105,10 @@ class PinActor extends St.Widget {
         this.add_child(this._close);
         this.connect('notify::hover', () => this._updateHover());
 
-        this.set_cursor_type(Clutter.CursorType.GRAB);
+        setCursor(this, 'GRAB');
+        // A 'destroy' handler, not vfunc_destroy: GNOME 46 runs a JS
+        // vfunc_destroy again when the actor is finalized, during GC.
+        this.connect('destroy', () => this._onDestroy());
         this.set_position(Math.round(rect.x), Math.round(rect.y));
         this._applyZoom();
     }
@@ -189,12 +193,12 @@ class PinActor extends St.Widget {
     }
 
     _updateCursor(hit) {
-        let cursor = Clutter.CursorType.GRAB;
+        let cursor = 'GRAB';
         if (hit === 'close')
-            cursor = Clutter.CursorType.DEFAULT;
+            cursor = 'DEFAULT';
         else if (hit !== 'move')
-            cursor = hit.left === hit.top ? Clutter.CursorType.NWSE_RESIZE : Clutter.CursorType.NESW_RESIZE;
-        this.set_cursor_type(cursor);
+            cursor = hit.left === hit.top ? 'NWSE_RESIZE' : 'NESW_RESIZE';
+        setCursor(this, cursor, !!this._press);
         this._setCloseHover(hit === 'close');
     }
 
@@ -244,7 +248,7 @@ class PinActor extends St.Widget {
         if (!press.moved && Math.abs(dx) + Math.abs(dy) < DRAG_THRESHOLD)
             return Clutter.EVENT_STOP;
         if (!press.moved && press.kind === 'move')
-            this.set_cursor_type(Clutter.CursorType.GRABBING);
+            setCursor(this, 'GRABBING', true);
         press.moved = true;
         if (press.kind === 'move')
             this.set_position(Math.round(press.originX + dx), Math.round(press.originY + dy));
@@ -317,13 +321,15 @@ class PinActor extends St.Widget {
         this._press = null;
         this._grab?.dismiss();
         this._grab = null;
-        this.set_cursor_type(Clutter.CursorType.GRAB);
+        setCursor(this, 'GRAB');
         this._updateHover();
     }
 
-    vfunc_destroy() {
-        this._endDrag();
-        super.vfunc_destroy();
+    _onDestroy() {
+        this._press = null;
+        this._grab?.dismiss();
+        this._grab = null;
+        resetCursor(this);
     }
 });
 

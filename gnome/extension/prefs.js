@@ -85,7 +85,7 @@ function helperRow(settings) {
     const row = entryRow(settings, 'helper-path', 'Helper program (empty: hyprcapture-ui from PATH)');
     const warning = new Gtk.Image({
         icon_name: 'dialog-warning-symbolic',
-        tooltip_text: 'Not an executable file. Give the full path, e.g. /home/you/hyprcapture-gnome/build-gnome/hyprcapture-ui',
+        tooltip_text: 'Not an executable file. Give the full path, e.g. /home/you/HyprCapture/build-gnome/hyprcapture-ui',
         css_classes: ['error'],
         visible: false,
     });
@@ -169,7 +169,7 @@ function shortcutRow(settings, key, title) {
 }
 
 
-export default class HyprCapturePreferences extends ExtensionPreferences {
+export default class FrostshotPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
 
@@ -225,7 +225,7 @@ export default class HyprCapturePreferences extends ExtensionPreferences {
 
         const development = new Adw.PreferencesGroup({title: 'Development'});
         development.add(switchRow(settings, 'log-timings', 'Log capture timings',
-            'journalctl --user -f -o cat /usr/bin/gnome-shell | grep hyprcapture'));
+            'journalctl --user -f -o cat /usr/bin/gnome-shell | grep frostshot'));
         page.add(development);
 
         const shortcutsPage = new Adw.PreferencesPage({

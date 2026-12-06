@@ -106,7 +106,7 @@ export class EditorLauncher {
             // Saying nothing here looks like "the editor doesn't exist".
             this._warnedPath = configured;
             showNotification({
-                title: 'HyprCapture editor not found',
+                title: 'Frostshot editor not found',
                 body: `“${configured}” is not an executable file given as an absolute path. ` +
                     'Captures are saved without the editor. Fix it in the preferences (Editor → Helper program).',
             });
@@ -275,7 +275,7 @@ export class EditorLauncher {
             case 'notify': {
                 const path = regularFile(event.path);
                 showNotification({
-                    title: String(event.title ?? 'HyprCapture'),
+                    title: String(event.title ?? 'Frostshot'),
                     body: String(event.body ?? ''),
                     file: path ? Gio.File.new_for_path(path) : null,
                 });

@@ -1,6 +1,6 @@
 # Plan: HyprCapture-style screenshots on GNOME
 
-Target: GNOME Shell 51 on Wayland (developed on 51.1, Arch Linux). Working branch: `gnome-port`.
+Name: **Frostshot** (extension UUID `frostshot@shail-26.github.io`). Target: GNOME Shell 46–51 on Wayland, developed on 51.1 (Arch Linux) and tested on 46–50 with `gnome/tests/compat`. Working branch: `gnome-port`.
 
 ## Status
 
@@ -10,9 +10,9 @@ Target: GNOME Shell 51 on Wayland (developed on 51.1, Arch Linux). Working branc
 | 1. Screenshot MVP in the extension | **Done in the test shell.** Overlay, modes, window capture, resize handles, arrow-key nudging, magnifier, output, shortcut editor and Print takeover done and tested; real-hardware tests still to do |
 | 2. Helper fork, bridge, editor | **Started.** The helper's editor opens in place after a selection; save, copy, notifications, cancel, lock and crash handling done and tested; windowed editor, OCR/watermark settings and real-hardware tests still to do |
 | 3. Thumbnail, pins, window options | **Done in the test shell.** Thumbnail (menu, swipe to close or delete, timeout), pins (from the thumbnail and from the editor's P), window backgrounds (white, black, system, real) done and tested; real-hardware tests still to do |
-| 4. Scrolling screenshots | Not started |
+| 4. Scrolling screenshots | **Removed for now.** A first version was tried and reverted |
 | 5. Recording | Not started |
-| 6. Packaging | Not started |
+| 6. Packaging | **Started.** Renamed to Frostshot; runs on GNOME 46–51, smoke test passes on each (`gnome/tests/compat`) |
 
 ---
 
@@ -252,7 +252,7 @@ Still to do:
 
 | Risk | Mitigation |
 |---|---|
-| GNOME APIs change every 6 months (GNOME 52 is due around March 2027). `screenshotUIGroup` and Mutter's screen-cast API are private. GNOME 51 already removed `Clutter.get_default_backend` and `Grab.get_seat_state`. | Keep GNOME-specific calls in a few modules, list exact `shell-version` values, run the smoke test against each GNOME beta. |
+| GNOME APIs change every 6 months (GNOME 52 is due around March 2027). `screenshotUIGroup` and Mutter's screen-cast API are private. GNOME 51 already removed `Clutter.get_default_backend` and `Grab.get_seat_state`. | Keep GNOME-specific calls in a few modules, version differences in `lib/compat.js` (feature-detected), list exact `shell-version` values, run the smoke test on each supported release (`gnome/tests/compat`) and each GNOME beta. |
 | Slow work on the shell's main thread freezes the whole desktop. | Async only; encode in threads or the helper; never loop over pixels in JavaScript. |
 | On Wayland, an extension crash can end the session and every open app. | Develop against the headless smoke test; wrap handlers in try/catch. |
 | The capture API could become a backdoor for silent screenshots. | Private channel; no non-interactive capture call. |

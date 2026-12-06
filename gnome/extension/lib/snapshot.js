@@ -76,7 +76,7 @@ function snapshotWindows() {
         try {
             content = actor.paint_to_content(null);
         } catch (e) {
-            console.warn(`[hyprcapture] could not paint window ${window.get_id()}: ${e.message}`);
+            console.warn(`[frostshot] could not paint window ${window.get_id()}: ${e.message}`);
         }
         if (!content)
             continue;
