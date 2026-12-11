@@ -6,6 +6,9 @@ name: Frostshot release
 on:
   push:
     tags: ['frostshot-v*']
+    # Temporary: builds without publishing, to test the workflow before the
+    # first release. Remove before tagging.
+    branches: [gnome-port]
   workflow_dispatch:
 
 permissions:
