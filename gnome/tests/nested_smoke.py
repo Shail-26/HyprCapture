@@ -1246,8 +1246,9 @@ def prefs_checks(shell, results, work):
     time.sleep(1.0)
     shell.screenshot(work / "prefs.png")
     results.check("preferences window opens", True, json.dumps(window))
-    # Manual exploration, e.g. HC_PREFS_STEPS="click:420,24;shot;keys:Control_L+Alt_L+k;shot"
-    # (click coordinates are relative to the preferences window).
+    # Manual exploration, e.g. HC_PREFS_STEPS="click:420,24;shot;keys:Control_L+Alt_L+k;scroll:10;shot"
+    # (click coordinates are relative to the preferences window; scroll:N
+    # scrolls down N wheel steps in the middle of it).
     fx, fy = window["frame"][:2]
     for n, step in enumerate(filter(None, os.environ.get("HC_PREFS_STEPS", "").split(";"))):
         kind, _, arg = step.partition(":")
@@ -1258,6 +1259,9 @@ def prefs_checks(shell, results, work):
             button(shell, False)
         elif kind == "keys":
             keys(shell, *arg.split("+"))
+        elif kind == "scroll":
+            move(shell, fx + window["frame"][2] // 2, fy + window["frame"][3] // 2)
+            scroll(shell, "DOWN", int(arg))
         elif kind == "shot":
             shell.screenshot(work / f"prefs-step{n}.png")
         time.sleep(0.8)

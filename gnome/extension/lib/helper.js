@@ -18,29 +18,8 @@ import {hideFromWindowList, spawnWaylandClient} from './compat.js';
 Gio._promisify(Gio.Subprocess.prototype, 'wait_async');
 Gio._promisify(Gio.DataInputStream.prototype, 'read_line_async');
 
-const HELPER_NAME = 'hyprcapture-ui';
 const MAX_EVENT_BYTES = 64 * 1024;
 const QUIT_GRACE_MS = 2000;
-
-function expandHome(path) {
-    if (path === '~' || path.startsWith('~/'))
-        return GLib.get_home_dir() + path.slice(1);
-    return path;
-}
-
-/**
- * @param {Gio.Settings} settings
- * @returns {string|null} absolute path of the helper, or null if missing
- */
-export function findHelper(settings) {
-    const configured = expandHome(settings.get_string('helper-path').trim());
-    if (configured) {
-        return GLib.path_is_absolute(configured) &&
-            GLib.file_test(configured, GLib.FileTest.IS_EXECUTABLE) &&
-            !GLib.file_test(configured, GLib.FileTest.IS_DIR) ? configured : null;
-    }
-    return GLib.find_program_in_path(HELPER_NAME);
-}
 
 export class HelperProcess {
     /**

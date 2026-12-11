@@ -10,7 +10,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {HelperProcess, findHelper} from './helper.js';
+import {HelperProcess} from './helper.js';
+import {findHelper} from './helperPath.js';
 import {
     copyFileToClipboard, encodePngToFile, saveToDiskAllowed, screenshotDirectory,
     showNotification
@@ -108,7 +109,7 @@ export class EditorLauncher {
             showNotification({
                 title: 'Frostshot editor not found',
                 body: `“${configured}” is not an executable file given as an absolute path. ` +
-                    'Captures are saved without the editor. Fix it in the preferences (Editor → Helper program).',
+                    'Captures are saved without the editor. Fix it in the preferences (Editor → Editor program).',
             });
         }
         return path;

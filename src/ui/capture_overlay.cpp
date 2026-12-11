@@ -23,6 +23,7 @@
 
 #include "ui/clipboard_utils.hpp"
 #include "ui/gnome_bridge.hpp"
+#include "ui/self_executable.hpp"
 #include "ui/color_mix.hpp"
 #include "ui/overlay_paint.hpp"
 #include "ui/remembered_settings.hpp"
@@ -5099,7 +5100,7 @@ void CaptureOverlay::launchRecordingCountdown(const QString& requestPath) {
     hide();
     qApp->processEvents(QEventLoop::ExcludeUserInputEvents);
     const QStringList args{QStringLiteral("--record-countdown-request"), requestPath, QStringLiteral("--record-countdown-seconds"), QString::number(countdownSeconds)};
-    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), args)) {
+    if (!QProcess::startDetached(hyprcapture::selfExecutable(), args)) {
         show();
         QFile::remove(requestPath);
         m_recordError = QStringLiteral("record countdown start failed");
@@ -5666,7 +5667,7 @@ void CaptureOverlay::pinInPlaceImage() {
         .arg(pinGeometry.x()).arg(pinGeometry.y()).arg(pinGeometry.width()).arg(pinGeometry.height());
     if (auto* screen = overlayScreen())
         args << "--pin-monitor" << screen->name();
-    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), args)) {
+    if (!QProcess::startDetached(hyprcapture::selfExecutable(), args)) {
         complete(false, {});
         return;
     }
@@ -5970,7 +5971,7 @@ void CaptureOverlay::showThumbnail(const QString& previewPath, const QString& ta
         args << "--thumbnail-delete-root" << deleteRoot;
     if (!restoreClipboardPath.isEmpty())
         args << "--restore-clipboard" << restoreClipboardPath;
-    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), args)) {
+    if (!QProcess::startDetached(hyprcapture::selfExecutable(), args)) {
         for (const auto& path : {hdrPath, requestPath, fullSdrPath, fullHdrPath})
             if (!path.isEmpty()) QFile::remove(path);
     }

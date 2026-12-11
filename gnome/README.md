@@ -52,14 +52,33 @@ Shortcuts are changed in the preferences, on the **Shortcuts** page: click a sho
 
 **Window backgrounds.** Window captures keep transparent rounded corners by default. **Capture → Window background** can fill them with white, black, the system style's colour, or what was really behind the window on screen.
 
-## Install the extension
+## Install
+
+Frostshot comes in two parts, both on the [releases page](https://github.com/Shail-26/HyprCapture/releases/latest):
+
+- **The extension** (`frostshot@shail-26.github.io.shell-extension.zip`) does the capturing. It works on its own.
+- **Frostshot Editor** (`Frostshot-Editor-x86_64.AppImage`) is optional: it adds the annotation editor after a selection. It bundles Qt and the other libraries it needs.
+
+```sh
+gnome-extensions install --force frostshot@shail-26.github.io.shell-extension.zip
+```
+
+Log out and back in once (on Wayland GNOME Shell only finds new extensions at login), then:
+
+```sh
+gnome-extensions enable frostshot@shail-26.github.io
+```
+
+For the editor, open the extension's preferences, **Editor → Editor program**, and choose the downloaded AppImage (the preferences make it executable). Or save it as `~/.local/bin/hyprcapture-ui` and `chmod +x` it; the extension looks there by itself.
+
+### From the source tree
 
 ```sh
 gnome/install-extension.sh          # copy into ~/.local/share/gnome-shell/extensions
 gnome/install-extension.sh --link   # or symlink, while developing
 ```
 
-On Wayland, log out and back in once so GNOME Shell finds it, then:
+Then log out and back in, and:
 
 ```sh
 gnome-extensions enable frostshot@shail-26.github.io
@@ -81,15 +100,15 @@ journalctl --user -f -o cat /usr/bin/gnome-shell | grep frostshot
 
 After you select something, the extension can open HyprCapture's Qt editor in place: draw, add text, blur, OCR or pin, then **Enter** or ✓ to save and copy, **Esc** or ✗ to throw it away. Without the helper, captures are saved directly as before.
 
-1. Build the helper (see below).
-2. Tell the extension where it is, either in the preferences (**Editor → Helper program**) or with:
+1. Download the AppImage (see Install) or build the helper (see below).
+2. Tell the extension where it is, either in the preferences (**Editor → Editor program**) or with:
 
    ```sh
    gsettings --schemadir ~/.local/share/gnome-shell/extensions/frostshot@shail-26.github.io/schemas \
      set org.gnome.shell.extensions.frostshot helper-path "$PWD/build-gnome/hyprcapture-ui"
    ```
 
-   Leave it empty to use `hyprcapture-ui` from `PATH`. **Editor → Open the editor after selecting** turns the editor off.
+   Leave it empty to use `hyprcapture-ui` from `PATH` or `~/.local/bin`. **Editor → Open the editor after selecting** turns the editor off.
 
 How it works: while the overlay is open, the extension encodes the frozen monitors to PNG in the background, in `/dev/shm/hyprcapture-<uid>` (private to you). When you confirm, it starts the helper as its own Wayland client and keeps the overlay up until the helper's fullscreen window has drawn. Then it removes the overlay, so the editor appears over the same pixels. The helper talks back only through its stdout pipe, for the clipboard, notifications, pins and the result thumbnail; closing its stdin (disable, screen lock) stops it.
 
@@ -132,6 +151,19 @@ The `gnome` backend skips the Hyprland plugin, the `hyprcapture-shot` CLI and th
 
 GNOME-specific helper code: `src/ui/gnome_session.{hpp,cpp}` (the extension's session file), `src/ui/gnome_bridge.hpp` (events back to the extension) and `CaptureOverlay::beginExternalEdit()`. All of it is inactive unless the helper is started with `--gnome-bridge` / `--gnome-session`.
 
+## Release
+
+`.github/workflows/frostshot-release.yml` builds both parts on Ubuntu 24.04, the oldest supported release, so the AppImage runs there and on anything newer. Pushing a tag `frostshot-vX.Y.Z` publishes them as a GitHub release; running the workflow by hand only builds them. To build them locally:
+
+```sh
+gnome/packaging/pack-extension.sh dist              # the extension zip, for extensions.gnome.org too
+gnome/packaging/build-appimage.sh build-gnome dist  # the editor AppImage, from a GNOME build of the helper
+```
+
+The editor needs Qt 6.9 or later, so the release builds it against Qt's own Qt 6.12 build (installed with aqtinstall), not Ubuntu 24.04's Qt 6.4. Build the AppImage on the oldest distribution it should run on, and point `QMAKE` at the qmake of the Qt you built with.
+
+`build-appimage.sh` downloads fixed releases of linuxdeploy, its Qt plugin, appimagetool and the AppImage runtime, and stops if a checksum doesn't match. The Qt plugin is the exception: only its "continuous" build handles Qt 6.10 and later, and upstream replaces that build in place. When it does, the release build fails at the checksum check; try the new plugin build, then update its checksum in the script.
+
 ## Layout
 
 ```
@@ -143,6 +175,7 @@ extension/
   lib/controller.js   one capture at a time: snapshot -> overlay -> editor or output
   lib/editor.js       stages monitor PNGs, starts the helper, hands over to it
   lib/helper.js       runs hyprcapture-ui as a Wayland client, reads its events
+  lib/helperPath.js   where the helper is (shared with the preferences)
   lib/runtime.js      the helper's private runtime folder
   lib/output.js       PNG encode, window backgrounds, file, clipboard, notification
   lib/thumbnail.js    result thumbnail in a corner
@@ -160,5 +193,6 @@ tests/
   test_window.py      GTK4 window used by the test
   unsafe-mode-helper/ test-only, enables Eval in the throwaway shell
   compat/             the smoke test on GNOME 46-50, without root
+packaging/            release zip and AppImage scripts, the editor's icon and desktop file
 install-extension.sh
 ```

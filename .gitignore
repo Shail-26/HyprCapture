@@ -23,3 +23,6 @@ __pycache__/
 
 # GNOME extension: schemas are compiled at install time.
 gnome/extension/schemas/gschemas.compiled
+
+# Frostshot release files (gnome/packaging)
+/dist/

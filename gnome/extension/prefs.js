@@ -1,12 +1,12 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import {acceleratorForKeyPress} from './lib/accelerator.js';
+import {HELPER_DOWNLOAD_URL, expandHome, findHelper, isUsableHelper} from './lib/helperPath.js';
 
 const MODES = [
     ['fusion', 'Auto (drag for a region, click for a window)'],
@@ -80,22 +80,78 @@ function entryRow(settings, key, title) {
     return row;
 }
 
+/** Whether the editor was found, with a download link while it wasn't. */
+function editorStatusRow(settings) {
+    const row = new Adw.ActionRow({title: 'Editor', use_markup: false});
+    const download = new Gtk.LinkButton({
+        label: 'Get the editor',
+        uri: HELPER_DOWNLOAD_URL,
+        valign: Gtk.Align.CENTER,
+    });
+    row.add_suffix(download);
+    const update = () => {
+        const path = findHelper(settings);
+        if (path)
+            row.subtitle = `Using ${path}`;
+        else if (settings.get_string('helper-path').trim())
+            row.subtitle = 'The program set below can’t be used: choose the downloaded AppImage again.';
+        else
+            row.subtitle = 'Not installed: captures are saved directly. Download the AppImage, then choose it below.';
+        download.visible = !path;
+    };
+    settings.connect('changed::helper-path', update);
+    update();
+    return row;
+}
+
+/** Makes a file the user picked as the editor executable for them. */
+function makeExecutable(file) {
+    const info = file.query_info('unix::mode', Gio.FileQueryInfoFlags.NONE, null);
+    const mode = info.get_attribute_uint32('unix::mode');
+    if (!(mode & 0o100))
+        file.set_attribute_uint32('unix::mode', mode | 0o100, Gio.FileQueryInfoFlags.NONE, null);
+}
+
 /** The helper path, flagged when it can't be used (it must be absolute). */
 function helperRow(settings) {
-    const row = entryRow(settings, 'helper-path', 'Helper program (empty: hyprcapture-ui from PATH)');
+    const row = entryRow(settings, 'helper-path', 'Editor program (empty: hyprcapture-ui from PATH or ~/.local/bin)');
     const warning = new Gtk.Image({
         icon_name: 'dialog-warning-symbolic',
-        tooltip_text: 'Not an executable file. Give the full path, e.g. /home/you/HyprCapture/build-gnome/hyprcapture-ui',
+        tooltip_text: 'Not an executable file. Give the full path, e.g. /home/you/Applications/Frostshot-Editor-x86_64.AppImage',
         css_classes: ['error'],
         visible: false,
     });
     row.add_suffix(warning);
+    const choose = new Gtk.Button({
+        icon_name: 'document-open-symbolic',
+        tooltip_text: 'Choose…',
+        valign: Gtk.Align.CENTER,
+        css_classes: ['flat'],
+    });
+    choose.connect('clicked', () => {
+        const dialog = new Gtk.FileDialog({title: 'Choose the Frostshot Editor', modal: true});
+        dialog.open(row.get_root(), null, (_dialog, result) => {
+            let file;
+            try {
+                file = dialog.open_finish(result);
+            } catch {
+                return; // cancelled
+            }
+            const path = file?.get_path();
+            if (!path)
+                return;
+            try {
+                makeExecutable(file);
+            } catch (e) {
+                console.warn(`[frostshot] could not make ${path} executable: ${e.message}`);
+            }
+            settings.set_string('helper-path', path);
+        });
+    });
+    row.add_suffix(choose);
     const check = () => {
-        let path = row.text.trim();
-        if (path === '~' || path.startsWith('~/'))
-            path = GLib.get_home_dir() + path.slice(1);
-        const bad = path !== '' && !(GLib.path_is_absolute(path) &&
-            GLib.file_test(path, GLib.FileTest.IS_EXECUTABLE) && !GLib.file_test(path, GLib.FileTest.IS_DIR));
+        const path = expandHome(row.text.trim());
+        const bad = path !== '' && !isUsableHelper(path);
         warning.visible = bad;
         if (bad)
             row.add_css_class('error');
@@ -216,8 +272,9 @@ export default class FrostshotPreferences extends ExtensionPreferences {
 
         const editor = new Adw.PreferencesGroup({
             title: 'Editor',
-            description: 'Annotation, OCR and pinning come from the hyprcapture-ui helper.',
+            description: 'Annotating, OCR and pinning from the editor come from Frostshot Editor (hyprcapture-ui), a separate download.',
         });
+        editor.add(editorStatusRow(settings));
         editor.add(switchRow(settings, 'open-editor', 'Open the editor after selecting',
             'Without the helper, captures are saved directly'));
         editor.add(helperRow(settings));

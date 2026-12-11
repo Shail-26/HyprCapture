@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Frostshot Editor
+Comment=Annotation editor for the Frostshot GNOME Shell extension
+Exec=hyprcapture-ui
+Icon=frostshot-editor
+Categories=Graphics;
+NoDisplay=true
